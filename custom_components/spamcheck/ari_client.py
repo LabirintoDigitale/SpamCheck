@@ -146,6 +146,11 @@ class AriClient:
                 await self.hangup(channel_id)
         except asyncio.CancelledError:
             pass
+        except (AriError, aiohttp.ClientError, asyncio.TimeoutError) as err:
+            # Il canale potrebbe essere già chiuso da Asterisk
+            _LOGGER.debug("SpamCheck: impossibile chiudere %s: %s", channel_id, err)
+        finally:
+            self._tasks.discard(asyncio.current_task())
 
     # ---- comandi sui canali ----
 
