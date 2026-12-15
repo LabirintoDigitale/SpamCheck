@@ -1,0 +1,36 @@
+answer:
+  name: Rispondi
+  description: Risponde al canale Asterisk indicato.
+  fields:
+    channel_id:
+      name: ID canale
+      description: ID del canale ricevuto nell'evento spamcheck_call.
+      required: true
+      selector:
+        text:
+
+hangup:
+  name: Chiudi
+  description: Chiude il canale Asterisk indicato.
+  fields:
+    channel_id:
+      name: ID canale
+      required: true
+      selector:
+        text:
+
+play:
+  name: Riproduci audio
+  description: Riproduce un media Asterisk sul canale (es. sound:beep).
+  fields:
+    channel_id:
+      name: ID canale
+      required: true
+      selector:
+        text:
+    media:
+      name: Media
+      description: URI Asterisk, ad esempio sound:beep o sound:vm-goodbye.
+      required: true
+      selector:
+        text:

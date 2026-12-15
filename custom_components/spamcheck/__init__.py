@@ -1,0 +1,90 @@
+"""Integrazione SpamCheck: gestione delle chiamate inoltrate tramite Asterisk ARI."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import voluptuous as vol
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import HomeAssistantError
+
+from .ari_client import AriClient
+from .const import (
+    CONF_APP_NAME,
+    CONF_HOST,
+    CONF_PASSWORD,
+    CONF_PORT,
+    CONF_USE_SSL,
+    CONF_USERNAME,
+    DEFAULT_APP_NAME,
+    DOMAIN,
+    EVENT_CALL,
+    SERVICE_ANSWER,
+    SERVICE_HANGUP,
+    SERVICE_PLAY,
+)
+
+SERVICE_CHANNEL_SCHEMA = vol.Schema({vol.Required("channel_id"): str})
+SERVICE_PLAY_SCHEMA = vol.Schema(
+    {vol.Required("channel_id"): str, vol.Required("media"): str}
+)
+
+
+def _clients(hass: HomeAssistant) -> list[AriClient]:
+    return list(hass.data.get(DOMAIN, {}).values())
+
+
+async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
+    """Registra i servizi una sola volta."""
+
+    async def _answer(call: ServiceCall) -> None:
+        await _first_client(hass).answer(call.data["channel_id"])
+
+    async def _hangup(call: ServiceCall) -> None:
+        await _first_client(hass).hangup(call.data["channel_id"])
+
+    async def _play(call: ServiceCall) -> None:
+        await _first_client(hass).play(call.data["channel_id"], call.data["media"])
+
+    hass.services.async_register(DOMAIN, SERVICE_ANSWER, _answer, SERVICE_CHANNEL_SCHEMA)
+    hass.services.async_register(DOMAIN, SERVICE_HANGUP, _hangup, SERVICE_CHANNEL_SCHEMA)
+    hass.services.async_register(DOMAIN, SERVICE_PLAY, _play, SERVICE_PLAY_SCHEMA)
+    return True
+
+
+def _first_client(hass: HomeAssistant) -> AriClient:
+    clients = _clients(hass)
+    if not clients:
+        raise HomeAssistantError("SpamCheck non è configurato")
+    return clients[0]
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Avvia il client ARI per questa configurazione."""
+
+    async def _on_call(payload: dict[str, Any]) -> None:
+        hass.bus.async_fire(EVENT_CALL, payload)
+
+    data = entry.data
+    client = AriClient(
+        hass,
+        host=data[CONF_HOST],
+        port=data[CONF_PORT],
+        username=data[CONF_USERNAME],
+        password=data[CONF_PASSWORD],
+        use_ssl=data.get(CONF_USE_SSL, False),
+        app_name=data.get(CONF_APP_NAME, DEFAULT_APP_NAME),
+        on_call=_on_call,
+    )
+    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = client
+    client.start()
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Ferma il client ARI alla rimozione dell'integrazione."""
+    client: AriClient | None = hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
+    if client:
+        await client.async_close()
+    return True

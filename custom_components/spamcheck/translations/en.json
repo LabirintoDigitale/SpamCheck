@@ -1,0 +1,25 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "SpamCheck: connessione ad Asterisk",
+        "description": "Inserisci i dati dell'interfaccia ARI di Asterisk.",
+        "data": {
+          "host": "Host",
+          "port": "Porta ARI",
+          "username": "Utente ARI",
+          "password": "Password ARI",
+          "use_ssl": "Usa HTTPS/WSS",
+          "app_name": "Nome applicazione Stasis"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Impossibile connettersi ad Asterisk",
+      "invalid_auth": "Utente o password ARI non validi"
+    },
+    "abort": {
+      "already_configured": "Asterisk è già configurato"
+    }
+  }
+}
