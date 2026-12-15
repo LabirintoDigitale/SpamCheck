@@ -7,6 +7,7 @@ from typing import Any
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
+from homeassistant.helpers import selector
 from homeassistant.data_entry_flow import FlowResult
 
 from .ari_client import AriAuthError, AriClient, AriConnectionError
@@ -28,6 +29,7 @@ from .const import (
     DOMAIN,
     OPT_AUTO_ANSWER,
     OPT_HANGUP_DELAY,
+    OPT_MP3_MEDIA,
     OPT_MP3_PATH,
     OPT_PHRASE_1,
     OPT_PHRASE_2,
@@ -72,6 +74,9 @@ def _options_schema(options: dict[str, Any]) -> vol.Schema:
             vol.Optional(
                 OPT_SILENCE_SECONDS, default=d(OPT_SILENCE_SECONDS, DEFAULT_SILENCE_SECONDS)
             ): vol.All(int, vol.Range(min=1, max=30)),
+            vol.Optional(OPT_MP3_MEDIA): selector.MediaSelector(
+                selector.MediaSelectorConfig(accept=["audio/*"])
+            ),
             vol.Optional(OPT_MP3_PATH, default=d(OPT_MP3_PATH, "")): str,
             vol.Optional(
                 OPT_HANGUP_DELAY, default=d(OPT_HANGUP_DELAY, DEFAULT_HANGUP_DELAY)

@@ -26,6 +26,7 @@ OPT_PHRASE_1 = "phrase_1"
 OPT_PHRASE_2 = "phrase_2"
 OPT_SILENCE_SECONDS = "silence_seconds"
 OPT_MP3_PATH = "mp3_path"
+OPT_MP3_MEDIA = "mp3_media"
 OPT_HANGUP_DELAY = "hangup_delay"
 
 DEFAULT_HOST_HA = "192.168.1.6"  # IP di Home Assistant, dove girano Piper e Whisper

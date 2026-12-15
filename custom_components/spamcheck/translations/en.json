@@ -38,8 +38,9 @@
           "whisper_port": "Porta Whisper (Wyoming)",
           "whisper_language": "Lingua per il riconoscimento",
           "silence_seconds": "Secondi di silenzio per fine ascolto",
-          "mp3_path": "File mp3: percorso su Home Assistant, oppure asterisk:nome (file in /var/lib/asterisk/sounds, senza .mp3). Vuoto = nessuno",
-          "hangup_delay": "Secondi prima di riagganciare (max 55)"
+          "mp3_path": "Oppure file mp3 su Asterisk: asterisk:nome (senza .mp3, in /var/lib/asterisk/sounds)",
+          "hangup_delay": "Secondi prima di riagganciare (max 55)",
+          "mp3_media": "File mp3 dai Media di Home Assistant (carica prima il file nella sezione Media)"
         }
       }
     }

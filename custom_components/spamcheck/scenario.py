@@ -7,6 +7,7 @@ import logging
 import secrets
 import uuid
 from typing import Any
+from urllib.parse import unquote
 
 from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
@@ -25,6 +26,7 @@ from .const import (
     DOMAIN,
     EVENT_TRANSCRIPT,
     OPT_HANGUP_DELAY,
+    OPT_MP3_MEDIA,
     OPT_MP3_PATH,
     OPT_PHRASE_1,
     OPT_PHRASE_2,
@@ -42,6 +44,8 @@ _LOGGER = logging.getLogger(__name__)
 
 AUDIO_STORE = f"{DOMAIN}_audio"
 ASTERISK_PREFIX = "asterisk:"
+LOCAL_MEDIA_PREFIX = "media-source://media_source/local/"
+HA_MEDIA_DIR = "/media/"
 AUDIO_TTL = 300  # secondi di validità di un audio generato
 
 
@@ -133,6 +137,11 @@ async def run_scenario(
             await _say(hass, client, channel_id, phrase_2, opts)
 
         mp3_path = opts.get(OPT_MP3_PATH, "")
+        media = opts.get(OPT_MP3_MEDIA) or {}
+        content_id = media.get("media_content_id", "") if isinstance(media, dict) else ""
+        if not mp3_path and content_id.startswith(LOCAL_MEDIA_PREFIX):
+            # File scelto dai Media di Home Assistant (cartella local -> /media)
+            mp3_path = HA_MEDIA_DIR + unquote(content_id[len(LOCAL_MEDIA_PREFIX):])
         if mp3_path.startswith(ASTERISK_PREFIX):
             # File mp3 già sul server Asterisk (modulo format_mp3), nome senza estensione
             sound = mp3_path[len(ASTERISK_PREFIX):]
