@@ -21,5 +21,18 @@
     "abort": {
       "already_configured": "Asterisk è già configurato"
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "SpamCheck: risposta automatica",
+        "description": "Se attiva, SpamCheck risponde alle chiamate da solo, riproduce l'audio indicato e chiude la chiamata dopo il ritardo.",
+        "data": {
+          "auto_answer": "Rispondi automaticamente",
+          "auto_media": "Audio da riprodurre (es. sound:beep, vuoto = nessuno)",
+          "auto_hangup_delay": "Secondi prima di chiudere (max 55)"
+        }
+      }
+    }
   }
 }
