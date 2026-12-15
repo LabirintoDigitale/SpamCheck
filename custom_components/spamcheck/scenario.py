@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import secrets
+import wave
 from typing import Any
 from urllib.parse import unquote
 
@@ -106,12 +107,25 @@ async def _say(
 
 
 MAX_LISTEN_SECONDS = 30  # durata massima dell'ascolto del chiamante
+INITIAL_WAIT_SECONDS = 10  # attesa massima del primo suono prima di chiudere l'ascolto
 
 
-async def _listen(client: AriClient, channel_id: str, opts: dict[str, Any]) -> str:
+def _save_debug_wav(path: str, pcm16k: bytes) -> None:
+    """Salva l'audio catturato in un WAV 16 kHz mono, per ascoltarlo."""
+    with wave.open(path, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(16000)
+        wav.writeframes(pcm16k)
+
+
+async def _listen(
+    hass: HomeAssistant, client: AriClient, channel_id: str, opts: dict[str, Any]
+) -> str:
     """Ascolta il chiamante via RTP e manda l'audio a Whisper mentre parla.
 
-    Si ferma quando c'è silenzio per il tempo impostato (o al massimo di durata).
+    Prima del primo suono aspetta INITIAL_WAIT_SECONDS; dopo, si ferma al silenzio
+    impostato. Non supera mai MAX_LISTEN_SECONDS.
     """
     silence_limit = int(opts.get(OPT_SILENCE_SECONDS, DEFAULT_SILENCE_SECONDS))
     stt = SttStream(
@@ -122,28 +136,42 @@ async def _listen(client: AriClient, channel_id: str, opts: dict[str, Any]) -> s
     transport, protocol, port = await open_listener()
     ext_id: str | None = None
     bridge_id: str | None = None
+    captured = bytearray()
     try:
         await stt.start()
         ext_id, bridge_id = await client.start_capture(channel_id, DEFAULT_HOST_HA, port)
         loop = asyncio.get_running_loop()
         started = last_speech = loop.time()
+        heard = False
         while loop.time() - started < MAX_LISTEN_SECONDS:
+            limit = silence_limit if heard else INITIAL_WAIT_SECONDS
             try:
                 frame = await asyncio.wait_for(protocol.frames.get(), 1)
             except asyncio.TimeoutError:
-                if loop.time() - last_speech >= silence_limit:
+                if loop.time() - last_speech >= limit:
                     break
                 continue
+            captured += frame
             await stt.send(frame)
             if pcm_rms(frame) > SPEECH_RMS:
+                heard = True
                 last_speech = loop.time()
-            elif loop.time() - last_speech >= silence_limit:
+            elif loop.time() - last_speech >= limit:
                 break
         return await stt.finish()
     finally:
         transport.close()
         await client.stop_capture(ext_id, bridge_id)
         await stt.close()
+        if captured:
+            try:
+                await hass.async_add_executor_job(
+                    _save_debug_wav,
+                    hass.config.path("spamcheck_last_call.wav"),
+                    bytes(captured),
+                )
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.debug("SpamCheck: impossibile salvare l'audio di debug: %s", err)
 
 
 async def run_scenario(
@@ -162,7 +190,7 @@ async def run_scenario(
         if phrase_1:
             await _say(hass, client, channel_id, phrase_1, opts)
 
-        text = await _listen(client, channel_id, opts)
+        text = await _listen(hass, client, channel_id, opts)
         _LOGGER.info("SpamCheck: trascrizione su %s: %s", channel_id, text)
         hass.bus.async_fire(EVENT_TRANSCRIPT, {"channel_id": channel_id, "text": text})
         persistent_notification.async_create(
