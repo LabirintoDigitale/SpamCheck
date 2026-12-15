@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import secrets
-import uuid
 from typing import Any
 from urllib.parse import unquote
 
@@ -39,7 +38,8 @@ from .const import (
     OPT_WHISPER_LANGUAGE,
     OPT_WHISPER_PORT,
 )
-from .wyoming import mp3_to_wav_8k, pcm_to_wav_8k, stt_text, tts_pcm
+from .rtp_capture import SPEECH_RMS, open_listener, pcm_rms
+from .wyoming import SttStream, mp3_to_wav_8k, pcm_to_wav_8k, tts_pcm
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -105,6 +105,47 @@ async def _say(
     await client.play_and_wait(channel_id, url)
 
 
+MAX_LISTEN_SECONDS = 30  # durata massima dell'ascolto del chiamante
+
+
+async def _listen(client: AriClient, channel_id: str, opts: dict[str, Any]) -> str:
+    """Ascolta il chiamante via RTP e manda l'audio a Whisper mentre parla.
+
+    Si ferma quando c'è silenzio per il tempo impostato (o al massimo di durata).
+    """
+    silence_limit = int(opts.get(OPT_SILENCE_SECONDS, DEFAULT_SILENCE_SECONDS))
+    stt = SttStream(
+        opts.get(OPT_WHISPER_HOST, DEFAULT_HOST_HA),
+        int(opts.get(OPT_WHISPER_PORT, DEFAULT_WHISPER_PORT)),
+        opts.get(OPT_WHISPER_LANGUAGE, DEFAULT_WHISPER_LANGUAGE),
+    )
+    transport, protocol, port = await open_listener()
+    ext_id: str | None = None
+    bridge_id: str | None = None
+    try:
+        await stt.start()
+        ext_id, bridge_id = await client.start_capture(channel_id, DEFAULT_HOST_HA, port)
+        loop = asyncio.get_running_loop()
+        started = last_speech = loop.time()
+        while loop.time() - started < MAX_LISTEN_SECONDS:
+            try:
+                frame = await asyncio.wait_for(protocol.frames.get(), 1)
+            except asyncio.TimeoutError:
+                if loop.time() - last_speech >= silence_limit:
+                    break
+                continue
+            await stt.send(frame)
+            if pcm_rms(frame) > SPEECH_RMS:
+                last_speech = loop.time()
+            elif loop.time() - last_speech >= silence_limit:
+                break
+        return await stt.finish()
+    finally:
+        transport.close()
+        await client.stop_capture(ext_id, bridge_id)
+        await stt.close()
+
+
 async def run_scenario(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -121,19 +162,7 @@ async def run_scenario(
         if phrase_1:
             await _say(hass, client, channel_id, phrase_1, opts)
 
-        name = f"spamcheck-{uuid.uuid4().hex}"
-        await client.record_and_wait(
-            channel_id,
-            name,
-            int(opts.get(OPT_SILENCE_SECONDS, DEFAULT_SILENCE_SECONDS)),
-        )
-        pcm = await client.fetch_recording(name)
-        text = await stt_text(
-            opts.get(OPT_WHISPER_HOST, DEFAULT_HOST_HA),
-            int(opts.get(OPT_WHISPER_PORT, DEFAULT_WHISPER_PORT)),
-            pcm,
-            opts.get(OPT_WHISPER_LANGUAGE, DEFAULT_WHISPER_LANGUAGE),
-        )
+        text = await _listen(client, channel_id, opts)
         _LOGGER.info("SpamCheck: trascrizione su %s: %s", channel_id, text)
         hass.bus.async_fire(EVENT_TRANSCRIPT, {"channel_id": channel_id, "text": text})
         persistent_notification.async_create(

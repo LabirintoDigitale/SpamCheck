@@ -13,7 +13,6 @@ import aiohttp
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .const import DEFAULT_TIMEOUT
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -53,6 +52,7 @@ class AriClient:
         self._base = f"{http}://{host}:{port}/ari"
         self._ws_url = f"{ws}://{host}:{port}/ari/events?app={app_name}"
         self._auth = aiohttp.BasicAuth(username, password)
+        self._app = app_name
         self._on_call = on_call
         self._active: set[str] = set()
         self._tasks: set[asyncio.Task] = set()
@@ -140,6 +140,9 @@ class AriClient:
             return
 
         if kind == "StasisStart":
+            if channel.get("name", "").startswith("UnicastRTP"):
+                # Canale externalMedia creato da noi per lo streaming: non è una chiamata
+                return
             self._active.add(channel_id)
             caller = channel.get("caller", {})
             args = event.get("args", [])
@@ -149,9 +152,6 @@ class AriClient:
                 "caller_name": caller.get("name", ""),
                 "forwarded": "forwarded" in args,
             }
-            self._tasks.add(
-                asyncio.create_task(self._timeout(channel_id, DEFAULT_TIMEOUT))
-            )
             await self._on_call(payload)
 
         elif kind in ("StasisEnd", "ChannelDestroyed"):
@@ -162,20 +162,6 @@ class AriClient:
         if fut and not fut.done():
             fut.set_result(True)
 
-    async def _timeout(self, channel_id: str, seconds: int) -> None:
-        """Chiude la chiamata se nessuna automazione l'ha gestita."""
-        try:
-            await asyncio.sleep(seconds)
-            if channel_id in self._active:
-                _LOGGER.info("SpamCheck: timeout, chiudo il canale %s", channel_id)
-                await self.hangup(channel_id)
-        except asyncio.CancelledError:
-            pass
-        except (AriError, aiohttp.ClientError, asyncio.TimeoutError) as err:
-            # Il canale potrebbe essere già chiuso da Asterisk
-            _LOGGER.debug("SpamCheck: impossibile chiudere %s: %s", channel_id, err)
-        finally:
-            self._tasks.discard(asyncio.current_task())
 
     # ---- comandi sui canali ----
 
@@ -223,6 +209,47 @@ class AriClient:
             await asyncio.wait_for(fut, max_seconds + WAIT_TIMEOUT)
         finally:
             self._waiters.pop(key, None)
+
+    async def start_capture(self, channel_id: str, host_ip: str, port: int) -> tuple[str, str]:
+        """Invia l'audio del canale via RTP (G.711 A-law) a host_ip:port.
+
+        Restituisce (id del canale externalMedia, id del bridge).
+        """
+        async with self._session.post(
+            f"{self._base}/bridges", auth=self._auth, params={"type": "mixing"}, timeout=10
+        ) as resp:
+            resp.raise_for_status()
+            bridge_id = (await resp.json(content_type=None))["id"]
+        async with self._session.post(
+            f"{self._base}/channels/externalMedia",
+            auth=self._auth,
+            params={
+                "app": self._app,
+                "external_host": f"{host_ip}:{port}",
+                "format": "alaw",
+            },
+            timeout=10,
+        ) as resp:
+            resp.raise_for_status()
+            ext_id = (await resp.json(content_type=None))["id"]
+        await self._post(f"/bridges/{bridge_id}/addChannel", channel=f"{channel_id},{ext_id}")
+        return ext_id, bridge_id
+
+    async def stop_capture(self, ext_id: str | None, bridge_id: str | None) -> None:
+        """Smonta il flusso RTP: chiude il canale externalMedia e il bridge."""
+        if ext_id:
+            try:
+                await self.hangup(ext_id)
+            except (AriError, aiohttp.ClientError) as err:
+                _LOGGER.debug("SpamCheck: canale %s già chiuso: %s", ext_id, err)
+        if bridge_id:
+            try:
+                async with self._session.delete(
+                    f"{self._base}/bridges/{bridge_id}", auth=self._auth, timeout=10
+                ) as resp:
+                    resp.raise_for_status()
+            except aiohttp.ClientError as err:
+                _LOGGER.debug("SpamCheck: bridge %s già chiuso: %s", bridge_id, err)
 
     async def fetch_recording(self, name: str) -> bytes:
         """Scarica la registrazione (PCM 16 kHz) e la cancella da Asterisk."""

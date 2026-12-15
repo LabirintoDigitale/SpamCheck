@@ -104,6 +104,51 @@ async def stt_text(host: str, port: int, pcm16k: bytes, language: str) -> str:
     return await asyncio.wait_for(_run(), WYOMING_TIMEOUT)
 
 
+AUDIO_FMT_16K = {"rate": 16000, "width": 2, "channels": 1}
+
+
+class SttStream:
+    """Trascrizione in streaming con Whisper: l'audio viene inviato mentre arriva."""
+
+    def __init__(self, host: str, port: int, language: str) -> None:
+        self._host = host
+        self._port = port
+        self._language = language
+        self._reader: asyncio.StreamReader | None = None
+        self._writer: asyncio.StreamWriter | None = None
+
+    async def start(self) -> None:
+        self._reader, self._writer = await asyncio.open_connection(self._host, self._port)
+        await _write_event(self._writer, "transcribe", {"language": self._language})
+        await _write_event(self._writer, "audio-start", AUDIO_FMT_16K)
+
+    async def send(self, pcm16k: bytes) -> None:
+        if self._writer is None:
+            raise RuntimeError("stream STT non avviato")
+        await _write_event(self._writer, "audio-chunk", AUDIO_FMT_16K, pcm16k)
+
+    async def finish(self) -> str:
+        """Chiude l'audio e restituisce la trascrizione."""
+        if self._writer is None or self._reader is None:
+            return ""
+        try:
+            await _write_event(self._writer, "audio-stop", {})
+            while True:
+                event = await asyncio.wait_for(_read_event(self._reader), WYOMING_TIMEOUT)
+                if event is None:
+                    return ""
+                etype, edata, _ = event
+                if etype == "transcript":
+                    return edata.get("text", "")
+        finally:
+            await self.close()
+
+    async def close(self) -> None:
+        if self._writer is not None:
+            await _close(self._writer)
+            self._writer = None
+
+
 async def _ffmpeg(args: list[str], stdin: bytes = b"") -> bytes:
     proc = await asyncio.create_subprocess_exec(
         "ffmpeg",
