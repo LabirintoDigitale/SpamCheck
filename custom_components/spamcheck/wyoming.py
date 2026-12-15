@@ -1,0 +1,133 @@
+"""Client minimale per i servizi Wyoming (Piper TTS, Whisper STT) e conversione audio con ffmpeg."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from typing import Any
+
+WYOMING_TIMEOUT = 60
+CHUNK_SIZE = 8192
+
+
+async def _read_event(reader: asyncio.StreamReader) -> tuple[str, dict[str, Any], bytes] | None:
+    line = await reader.readline()
+    if not line:
+        return None
+    header = json.loads(line)
+    data_len = header.get("data_length", 0)
+    data = header.get("data")
+    if data is None:
+        data = json.loads(await reader.readexactly(data_len)) if data_len else {}
+    payload_len = header.get("payload_length", 0)
+    payload = await reader.readexactly(payload_len) if payload_len else b""
+    return header["type"], data, payload
+
+
+async def _write_event(
+    writer: asyncio.StreamWriter,
+    event_type: str,
+    data: dict[str, Any] | None = None,
+    payload: bytes = b"",
+) -> None:
+    header: dict[str, Any] = {"type": event_type}
+    if data is not None:
+        header["data"] = data
+    if payload:
+        header["payload_length"] = len(payload)
+    writer.write(json.dumps(header).encode() + b"\n")
+    if payload:
+        writer.write(payload)
+    await writer.drain()
+
+
+async def _close(writer: asyncio.StreamWriter) -> None:
+    writer.close()
+    try:
+        await writer.wait_closed()
+    except OSError:
+        pass
+
+
+async def tts_pcm(host: str, port: int, text: str, voice: str = "") -> tuple[bytes, int]:
+    """Sintetizza il testo con Piper. Restituisce (PCM 16 bit mono, sample rate)."""
+
+    async def _run() -> tuple[bytes, int]:
+        reader, writer = await asyncio.open_connection(host, port)
+        try:
+            data: dict[str, Any] = {"text": text}
+            if voice:
+                data["voice"] = {"name": voice}
+            await _write_event(writer, "synthesize", data)
+            rate = 22050
+            chunks: list[bytes] = []
+            while True:
+                event = await _read_event(reader)
+                if event is None:
+                    break
+                etype, edata, payload = event
+                if etype == "audio-start":
+                    rate = edata.get("rate", rate)
+                elif etype == "audio-chunk":
+                    chunks.append(payload)
+                elif etype == "audio-stop":
+                    break
+            return b"".join(chunks), rate
+        finally:
+            await _close(writer)
+
+    return await asyncio.wait_for(_run(), WYOMING_TIMEOUT)
+
+
+async def stt_text(host: str, port: int, pcm16k: bytes, language: str) -> str:
+    """Trascrive PCM 16 bit mono a 16 kHz con Whisper. Restituisce il testo."""
+
+    async def _run() -> str:
+        reader, writer = await asyncio.open_connection(host, port)
+        try:
+            fmt = {"rate": 16000, "width": 2, "channels": 1}
+            await _write_event(writer, "transcribe", {"language": language})
+            await _write_event(writer, "audio-start", fmt)
+            for i in range(0, len(pcm16k), CHUNK_SIZE):
+                await _write_event(writer, "audio-chunk", fmt, pcm16k[i : i + CHUNK_SIZE])
+            await _write_event(writer, "audio-stop", {})
+            while True:
+                event = await _read_event(reader)
+                if event is None:
+                    return ""
+                etype, edata, _ = event
+                if etype == "transcript":
+                    return edata.get("text", "")
+        finally:
+            await _close(writer)
+
+    return await asyncio.wait_for(_run(), WYOMING_TIMEOUT)
+
+
+async def _ffmpeg(args: list[str], stdin: bytes = b"") -> bytes:
+    proc = await asyncio.create_subprocess_exec(
+        "ffmpeg",
+        "-loglevel",
+        "error",
+        *args,
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    out, err = await proc.communicate(stdin)
+    if proc.returncode != 0:
+        raise RuntimeError(f"ffmpeg: {err.decode(errors='replace').strip()}")
+    return out
+
+
+async def pcm_to_wav_8k(pcm: bytes, rate: int) -> bytes:
+    """PCM 16 bit mono -> WAV 8 kHz, formato usato da Asterisk."""
+    return await _ffmpeg(
+        ["-f", "s16le", "-ar", str(rate), "-ac", "1", "-i", "pipe:0", "-ar", "8000", "-ac", "1", "-f", "wav", "pipe:1"],
+        pcm,
+    )
+
+
+async def mp3_to_wav_8k(path: str) -> bytes:
+    """File mp3 -> WAV 8 kHz, formato usato da Asterisk."""
+    return await _ffmpeg(["-i", path, "-ar", "8000", "-ac", "1", "-f", "wav", "pipe:1"])

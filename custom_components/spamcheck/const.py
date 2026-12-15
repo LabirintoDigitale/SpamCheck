@@ -2,23 +2,43 @@
 
 DOMAIN = "spamcheck"
 
+# Connessione ARI (config flow)
 CONF_HOST = "host"
 CONF_PORT = "port"
 CONF_USERNAME = "username"
 CONF_PASSWORD = "password"
 CONF_USE_SSL = "use_ssl"
 CONF_APP_NAME = "app_name"
-CONF_AUTO_ANSWER = "auto_answer"
-CONF_AUTO_MEDIA = "auto_media"
-CONF_AUTO_HANGUP_DELAY = "auto_hangup_delay"
 
 DEFAULT_PORT = 8088
 DEFAULT_APP_NAME = "spamcheck"
 DEFAULT_TIMEOUT = 60  # secondi prima che una chiamata non gestita venga chiusa
-DEFAULT_AUTO_HANGUP_DELAY = 5  # secondi tra la risposta automatica e la chiusura
+
+# Opzioni (scenario vocale)
+OPT_AUTO_ANSWER = "auto_answer"
+OPT_PIPER_HOST = "piper_host"
+OPT_PIPER_PORT = "piper_port"
+OPT_PIPER_VOICE = "piper_voice"
+OPT_WHISPER_HOST = "whisper_host"
+OPT_WHISPER_PORT = "whisper_port"
+OPT_WHISPER_LANGUAGE = "whisper_language"
+OPT_PHRASE_1 = "phrase_1"
+OPT_PHRASE_2 = "phrase_2"
+OPT_SILENCE_SECONDS = "silence_seconds"
+OPT_MP3_PATH = "mp3_path"
+OPT_HANGUP_DELAY = "hangup_delay"
+
+DEFAULT_HOST_HA = "192.168.1.6"  # IP di Home Assistant, dove girano Piper e Whisper
+DEFAULT_PIPER_PORT = 10200
+DEFAULT_WHISPER_PORT = 10330
+DEFAULT_WHISPER_LANGUAGE = "it"
+DEFAULT_SILENCE_SECONDS = 3
+DEFAULT_HANGUP_DELAY = 5
 
 # Evento HA emesso per ogni chiamata entrata in Stasis
 EVENT_CALL = "spamcheck_call"
+# Evento HA con il testo riconosciuto dallo scenario vocale
+EVENT_TRANSCRIPT = "spamcheck_transcript"
 
 # Servizi
 SERVICE_ANSWER = "answer"

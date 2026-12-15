@@ -1,0 +1,149 @@
+"""Scenario vocale: risposta, frasi TTS, ascolto, trascrizione, mp3, chiusura."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import secrets
+import uuid
+from typing import Any
+
+from aiohttp import web
+from homeassistant.components.http import HomeAssistantView
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.network import get_url
+
+from .ari_client import AriClient
+from .const import (
+    DEFAULT_HANGUP_DELAY,
+    DEFAULT_HOST_HA,
+    DEFAULT_PIPER_PORT,
+    DEFAULT_SILENCE_SECONDS,
+    DEFAULT_WHISPER_LANGUAGE,
+    DEFAULT_WHISPER_PORT,
+    DOMAIN,
+    EVENT_TRANSCRIPT,
+    OPT_HANGUP_DELAY,
+    OPT_MP3_PATH,
+    OPT_PHRASE_1,
+    OPT_PHRASE_2,
+    OPT_PIPER_HOST,
+    OPT_PIPER_PORT,
+    OPT_PIPER_VOICE,
+    OPT_SILENCE_SECONDS,
+    OPT_WHISPER_HOST,
+    OPT_WHISPER_LANGUAGE,
+    OPT_WHISPER_PORT,
+)
+from .wyoming import mp3_to_wav_8k, pcm_to_wav_8k, stt_text, tts_pcm
+
+_LOGGER = logging.getLogger(__name__)
+
+AUDIO_STORE = f"{DOMAIN}_audio"
+AUDIO_TTL = 300  # secondi di validità di un audio generato
+
+
+class SpamCheckAudioView(HomeAssistantView):
+    """Serve ad Asterisk i file audio generati (WAV) tramite un token casuale."""
+
+    url = "/api/spamcheck/audio/{token}"
+    name = "api:spamcheck:audio"
+    requires_auth = False
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self._hass = hass
+
+    async def get(self, request: web.Request, token: str) -> web.Response:
+        store: dict[str, bytes] = self._hass.data.get(AUDIO_STORE, {})
+        audio = store.get(token.removesuffix(".wav"))
+        if audio is None:
+            return web.Response(status=404)
+        return web.Response(body=audio, content_type="audio/wav")
+
+
+def register_audio_view(hass: HomeAssistant) -> None:
+    """Registra la vista HTTP una sola volta."""
+    if hass.data.get(f"{DOMAIN}_view"):
+        return
+    hass.http.register_view(SpamCheckAudioView(hass))
+    hass.data[f"{DOMAIN}_view"] = True
+
+
+def _serve_audio(hass: HomeAssistant, wav: bytes) -> str:
+    """Memorizza il WAV e restituisce l'URL da cui Asterisk lo scarica."""
+    store: dict[str, bytes] = hass.data.setdefault(AUDIO_STORE, {})
+    token = secrets.token_urlsafe(16)
+    store[token] = wav
+
+    async def _expire() -> None:
+        await asyncio.sleep(AUDIO_TTL)
+        store.pop(token, None)
+
+    hass.async_create_background_task(_expire(), "spamcheck_audio_expire")
+    base = get_url(hass, allow_external=False)
+    return f"{base}/api/spamcheck/audio/{token}.wav"
+
+
+async def _say(
+    hass: HomeAssistant, client: AriClient, channel_id: str, text: str, opts: dict[str, Any]
+) -> None:
+    pcm, rate = await tts_pcm(
+        opts.get(OPT_PIPER_HOST, DEFAULT_HOST_HA),
+        int(opts.get(OPT_PIPER_PORT, DEFAULT_PIPER_PORT)),
+        text,
+        opts.get(OPT_PIPER_VOICE, ""),
+    )
+    wav = await pcm_to_wav_8k(pcm, rate)
+    url = _serve_audio(hass, wav)
+    await client.play_and_wait(channel_id, url)
+
+
+async def run_scenario(
+    hass: HomeAssistant, entry: ConfigEntry, client: AriClient, channel_id: str
+) -> None:
+    """Esegue lo scenario completo su una chiamata."""
+    opts = entry.options
+    try:
+        await client.answer(channel_id)
+
+        phrase_1 = opts.get(OPT_PHRASE_1, "")
+        if phrase_1:
+            await _say(hass, client, channel_id, phrase_1, opts)
+
+        name = f"spamcheck-{uuid.uuid4().hex}"
+        await client.record_and_wait(
+            channel_id,
+            name,
+            int(opts.get(OPT_SILENCE_SECONDS, DEFAULT_SILENCE_SECONDS)),
+        )
+        pcm = await client.fetch_recording(name)
+        text = await stt_text(
+            opts.get(OPT_WHISPER_HOST, DEFAULT_HOST_HA),
+            int(opts.get(OPT_WHISPER_PORT, DEFAULT_WHISPER_PORT)),
+            pcm,
+            opts.get(OPT_WHISPER_LANGUAGE, DEFAULT_WHISPER_LANGUAGE),
+        )
+        _LOGGER.info("SpamCheck: trascrizione su %s: %s", channel_id, text)
+        hass.bus.async_fire(EVENT_TRANSCRIPT, {"channel_id": channel_id, "text": text})
+
+        phrase_2 = opts.get(OPT_PHRASE_2, "")
+        if phrase_2:
+            await _say(hass, client, channel_id, phrase_2, opts)
+
+        mp3_path = opts.get(OPT_MP3_PATH, "")
+        if mp3_path:
+            wav = await mp3_to_wav_8k(mp3_path)
+            url = _serve_audio(hass, wav)
+            await client.play_and_wait(channel_id, url)
+
+        await asyncio.sleep(int(opts.get(OPT_HANGUP_DELAY, DEFAULT_HANGUP_DELAY)))
+        await client.hangup(channel_id)
+    except asyncio.CancelledError:
+        raise
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("SpamCheck: scenario interrotto su %s: %s", channel_id, err)
+        try:
+            await client.hangup(channel_id)
+        except Exception:  # noqa: BLE001
+            pass

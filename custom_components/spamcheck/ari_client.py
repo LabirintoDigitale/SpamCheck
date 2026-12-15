@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Awaitable
+from collections.abc import Awaitable, Callable
 import json
 import logging
 from typing import Any
+import uuid
 
 import aiohttp
 from homeassistant.core import HomeAssistant
@@ -15,6 +16,8 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .const import DEFAULT_TIMEOUT
 
 _LOGGER = logging.getLogger(__name__)
+
+WAIT_TIMEOUT = 90
 
 
 class AriError(Exception):
@@ -53,6 +56,7 @@ class AriClient:
         self._on_call = on_call
         self._active: set[str] = set()
         self._tasks: set[asyncio.Task] = set()
+        self._waiters: dict[str, asyncio.Future] = {}
         self._ws_task: asyncio.Task | None = None
 
     # ---- test connessione (usato dal config flow) ----
@@ -84,6 +88,9 @@ class AriClient:
             self._ws_task.cancel()
         for task in list(self._tasks):
             task.cancel()
+        for fut in self._waiters.values():
+            fut.cancel()
+        self._waiters.clear()
 
     async def _run(self) -> None:
         """Riconnessione con backoff esponenziale."""
@@ -114,6 +121,19 @@ class AriClient:
 
     async def _handle(self, event: dict[str, Any]) -> None:
         kind = event.get("type")
+
+        if kind == "PlaybackFinished":
+            playback_id = event.get("playback", {}).get("id")
+            if playback_id:
+                self._resolve(f"pb:{playback_id}")
+            return
+
+        if kind == "RecordingFinished":
+            name = event.get("recording", {}).get("name")
+            if name:
+                self._resolve(f"rec:{name}")
+            return
+
         channel = event.get("channel", {})
         channel_id = channel.get("id")
         if not channel_id:
@@ -136,6 +156,11 @@ class AriClient:
 
         elif kind in ("StasisEnd", "ChannelDestroyed"):
             self._active.discard(channel_id)
+
+    def _resolve(self, key: str) -> None:
+        fut = self._waiters.pop(key, None)
+        if fut and not fut.done():
+            fut.set_result(True)
 
     async def _timeout(self, channel_id: str, seconds: int) -> None:
         """Chiude la chiamata se nessuna automazione l'ha gestita."""
@@ -165,6 +190,55 @@ class AriClient:
 
     async def play(self, channel_id: str, media: str) -> None:
         await self._post(f"/channels/{channel_id}/play", media=media)
+
+    async def play_and_wait(self, channel_id: str, media: str) -> None:
+        """Riproduce un media e attende la fine della riproduzione."""
+        playback_id = uuid.uuid4().hex
+        key = f"pb:{playback_id}"
+        fut = asyncio.get_running_loop().create_future()
+        self._waiters[key] = fut
+        try:
+            await self._post(f"/channels/{channel_id}/play/{playback_id}", media=media)
+            await asyncio.wait_for(fut, WAIT_TIMEOUT)
+        finally:
+            self._waiters.pop(key, None)
+
+    async def record_and_wait(
+        self, channel_id: str, name: str, silence_seconds: int, max_seconds: int = 30
+    ) -> None:
+        """Registra il chiamante finché non c'è silenzio di N secondi (o si raggiunge il massimo)."""
+        key = f"rec:{name}"
+        fut = asyncio.get_running_loop().create_future()
+        self._waiters[key] = fut
+        try:
+            await self._post(
+                f"/channels/{channel_id}/record",
+                name=name,
+                format="sln16",
+                maxSilenceSeconds=str(silence_seconds),
+                maxDurationSeconds=str(max_seconds),
+                beep="false",
+                ifExists="overwrite",
+            )
+            await asyncio.wait_for(fut, max_seconds + WAIT_TIMEOUT)
+        finally:
+            self._waiters.pop(key, None)
+
+    async def fetch_recording(self, name: str) -> bytes:
+        """Scarica la registrazione (PCM 16 kHz) e la cancella da Asterisk."""
+        async with self._session.get(
+            f"{self._base}/recordings/stored/{name}/file", auth=self._auth, timeout=30
+        ) as resp:
+            resp.raise_for_status()
+            data = await resp.read()
+        try:
+            async with self._session.delete(
+                f"{self._base}/recordings/stored/{name}", auth=self._auth, timeout=10
+            ) as resp:
+                resp.raise_for_status()
+        except aiohttp.ClientError as err:
+            _LOGGER.debug("SpamCheck: impossibile cancellare la registrazione %s: %s", name, err)
+        return data
 
     async def hangup(self, channel_id: str) -> None:
         async with self._session.delete(

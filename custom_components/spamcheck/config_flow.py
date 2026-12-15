@@ -12,18 +12,32 @@ from homeassistant.data_entry_flow import FlowResult
 from .ari_client import AriAuthError, AriClient, AriConnectionError
 from .const import (
     CONF_APP_NAME,
-    CONF_AUTO_ANSWER,
-    CONF_AUTO_HANGUP_DELAY,
-    CONF_AUTO_MEDIA,
     CONF_HOST,
     CONF_PASSWORD,
     CONF_PORT,
     CONF_USE_SSL,
     CONF_USERNAME,
     DEFAULT_APP_NAME,
-    DEFAULT_AUTO_HANGUP_DELAY,
+    DEFAULT_HANGUP_DELAY,
+    DEFAULT_HOST_HA,
+    DEFAULT_PIPER_PORT,
     DEFAULT_PORT,
+    DEFAULT_SILENCE_SECONDS,
+    DEFAULT_WHISPER_LANGUAGE,
+    DEFAULT_WHISPER_PORT,
     DOMAIN,
+    OPT_AUTO_ANSWER,
+    OPT_HANGUP_DELAY,
+    OPT_MP3_PATH,
+    OPT_PHRASE_1,
+    OPT_PHRASE_2,
+    OPT_PIPER_HOST,
+    OPT_PIPER_PORT,
+    OPT_PIPER_VOICE,
+    OPT_SILENCE_SECONDS,
+    OPT_WHISPER_HOST,
+    OPT_WHISPER_LANGUAGE,
+    OPT_WHISPER_PORT,
 )
 
 DATA_SCHEMA = vol.Schema(
@@ -39,17 +53,28 @@ DATA_SCHEMA = vol.Schema(
 
 
 def _options_schema(options: dict[str, Any]) -> vol.Schema:
+    def d(key: str, default: Any) -> Any:
+        return options.get(key, default)
+
     return vol.Schema(
         {
+            vol.Optional(OPT_AUTO_ANSWER, default=d(OPT_AUTO_ANSWER, False)): bool,
+            vol.Optional(OPT_PHRASE_1, default=d(OPT_PHRASE_1, "")): str,
+            vol.Optional(OPT_PIPER_HOST, default=d(OPT_PIPER_HOST, DEFAULT_HOST_HA)): str,
+            vol.Optional(OPT_PIPER_PORT, default=d(OPT_PIPER_PORT, DEFAULT_PIPER_PORT)): int,
+            vol.Optional(OPT_PIPER_VOICE, default=d(OPT_PIPER_VOICE, "")): str,
+            vol.Optional(OPT_PHRASE_2, default=d(OPT_PHRASE_2, "")): str,
+            vol.Optional(OPT_WHISPER_HOST, default=d(OPT_WHISPER_HOST, DEFAULT_HOST_HA)): str,
+            vol.Optional(OPT_WHISPER_PORT, default=d(OPT_WHISPER_PORT, DEFAULT_WHISPER_PORT)): int,
             vol.Optional(
-                CONF_AUTO_ANSWER, default=options.get(CONF_AUTO_ANSWER, False)
-            ): bool,
-            vol.Optional(
-                CONF_AUTO_MEDIA, default=options.get(CONF_AUTO_MEDIA, "")
+                OPT_WHISPER_LANGUAGE, default=d(OPT_WHISPER_LANGUAGE, DEFAULT_WHISPER_LANGUAGE)
             ): str,
             vol.Optional(
-                CONF_AUTO_HANGUP_DELAY,
-                default=options.get(CONF_AUTO_HANGUP_DELAY, DEFAULT_AUTO_HANGUP_DELAY),
+                OPT_SILENCE_SECONDS, default=d(OPT_SILENCE_SECONDS, DEFAULT_SILENCE_SECONDS)
+            ): vol.All(int, vol.Range(min=1, max=30)),
+            vol.Optional(OPT_MP3_PATH, default=d(OPT_MP3_PATH, "")): str,
+            vol.Optional(
+                OPT_HANGUP_DELAY, default=d(OPT_HANGUP_DELAY, DEFAULT_HANGUP_DELAY)
             ): vol.All(int, vol.Range(min=0, max=55)),
         }
     )
@@ -63,7 +88,7 @@ class SpamCheckConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     @staticmethod
     @callback
     def async_get_options_flow(config_entry):
-        """Opzioni: risposta automatica."""
+        """Opzioni: scenario vocale."""
         return SpamCheckOptionsFlow()
 
     async def async_step_user(

@@ -25,12 +25,21 @@
   "options": {
     "step": {
       "init": {
-        "title": "SpamCheck: risposta automatica",
-        "description": "Se attiva, SpamCheck risponde alle chiamate da solo, riproduce l'audio indicato e chiude la chiamata dopo il ritardo.",
+        "title": "SpamCheck: scenario vocale",
+        "description": "Se attivo, SpamCheck risponde da solo, dice la prima frase, ascolta il chiamante, trascrive, dice la seconda frase, riproduce l'mp3 e chiude. Piper e Whisper devono essere raggiungibili (porte Wyoming).",
         "data": {
-          "auto_answer": "Rispondi automaticamente",
-          "auto_media": "Audio da riprodurre (es. sound:beep, vuoto = nessuno)",
-          "auto_hangup_delay": "Secondi prima di chiudere (max 55)"
+          "auto_answer": "Attiva lo scenario vocale",
+          "phrase_1": "Frase 1 (TTS)",
+          "piper_host": "Host Piper",
+          "piper_port": "Porta Piper (Wyoming)",
+          "piper_voice": "Voce Piper (vuoto = predefinita)",
+          "phrase_2": "Frase 2 (TTS, dopo l'ascolto)",
+          "whisper_host": "Host Whisper",
+          "whisper_port": "Porta Whisper (Wyoming)",
+          "whisper_language": "Lingua per il riconoscimento",
+          "silence_seconds": "Secondi di silenzio per fine ascolto",
+          "mp3_path": "File mp3 sul server Home Assistant (vuoto = nessuno)",
+          "hangup_delay": "Secondi prima di riagganciare (max 55)"
         }
       }
     }
