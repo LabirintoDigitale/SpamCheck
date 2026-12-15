@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import voluptuous as vol
+from homeassistant.components import webhook
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 
 from .ari_client import AriClient
+from .audiosocket import handle_connection, webhook_call
 from .const import (
     CONF_APP_NAME,
     CONF_HOST,
@@ -19,12 +22,14 @@ from .const import (
     CONF_USE_SSL,
     CONF_USERNAME,
     DEFAULT_APP_NAME,
+    DEFAULT_AUDIOSOCKET_PORT,
     DOMAIN,
     EVENT_CALL,
     OPT_AUTO_ANSWER,
     SERVICE_ANSWER,
     SERVICE_HANGUP,
     SERVICE_PLAY,
+    WEBHOOK_ID,
 )
 from .scenario import register_audio_view, run_scenario
 
@@ -97,6 +102,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = client
     client.start()
+
+    # AudioSocket: il dialplan manda qui l'audio della chiamata (porta TCP)
+    if not hass.data[DOMAIN].get("webhook_registered"):
+        webhook.async_register(hass, DOMAIN, "SpamCheck chiamata", WEBHOOK_ID, webhook_call)
+        hass.data[DOMAIN]["webhook_registered"] = True
+    server = await asyncio.start_server(
+        lambda reader, writer: handle_connection(hass, entry, reader, writer),
+        "0.0.0.0",
+        DEFAULT_AUDIOSOCKET_PORT,
+    )
+    hass.data[DOMAIN][f"{entry.entry_id}_audiosocket"] = server
+
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
@@ -108,4 +125,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         client: AriClient | None = hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
         if client:
             await client.async_close()
+        server: asyncio.Server | None = hass.data.get(DOMAIN, {}).pop(
+            f"{entry.entry_id}_audiosocket", None
+        )
+        if server:
+            server.close()
     return unload_ok

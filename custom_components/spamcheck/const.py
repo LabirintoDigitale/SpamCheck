@@ -36,6 +36,12 @@ DEFAULT_WHISPER_LANGUAGE = "it"
 DEFAULT_SILENCE_SECONDS = 3
 DEFAULT_HANGUP_DELAY = 5
 
+# AudioSocket: porta TCP su cui Asterisk manda l'audio delle chiamate
+DEFAULT_AUDIOSOCKET_PORT = 9093
+# Webhook che il dialplan chiama prima di AudioSocket, con UUID e numero del chiamante.
+# È un segreto: va scritto uguale nel dialplan.
+WEBHOOK_ID = "spamcheck_call_k7x9q2"
+
 # Evento HA emesso per ogni chiamata entrata in Stasis
 EVENT_CALL = "spamcheck_call"
 # Evento HA con il testo riconosciuto dallo scenario vocale

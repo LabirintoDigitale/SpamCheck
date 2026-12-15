@@ -178,6 +178,19 @@ async def mp3_to_wav_8k(path: str) -> bytes:
     return await _ffmpeg(["-i", path, "-ar", "8000", "-ac", "1", "-f", "wav", "pipe:1"])
 
 
+async def pcm_to_slin8k(pcm: bytes, rate: int) -> bytes:
+    """PCM 16 bit mono -> PCM 16 bit mono a 8 kHz (formato AudioSocket)."""
+    return await _ffmpeg(
+        ["-f", "s16le", "-ar", str(rate), "-ac", "1", "-i", "pipe:0", "-ar", "8000", "-ac", "1", "-f", "s16le", "pipe:1"],
+        pcm,
+    )
+
+
+async def mp3_to_slin8k(path: str) -> bytes:
+    """File audio -> PCM 16 bit mono a 8 kHz (formato AudioSocket)."""
+    return await _ffmpeg(["-i", path, "-ar", "8000", "-ac", "1", "-f", "s16le", "pipe:1"])
+
+
 async def describe(host: str, port: int) -> dict[str, Any]:
     """Chiede al servizio Wyoming la sua descrizione (voci, modelli). Serve anche come test di raggiungibilità."""
 

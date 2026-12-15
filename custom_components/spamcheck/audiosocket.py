@@ -1,0 +1,227 @@
+"""Scenario vocale con AudioSocket: l'audio della chiamata arriva da Asterisk via TCP.
+
+Flusso:
+1. Il dialplan chiama il webhook `WEBHOOK_ID` con UUID e numero del chiamante.
+2. Il dialplan esegue `AudioSocket(UUID, host:porta)`: Asterisk apre la connessione TCP.
+3. Lo scenario: frase 1 -> ascolto del chiamante verso Whisper -> notifica -> frase 2
+   -> mp3 -> attesa -> chiusura (messaggio 0x00, poi il dialplan riattacca).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import struct
+import time
+import uuid as uuid_lib
+from typing import Any
+from urllib.parse import unquote
+
+from aiohttp import web
+from homeassistant.components import persistent_notification
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+
+from .audiosocket_proto import KIND_HANGUP, KIND_UUID, play_pcm, pump_audio, read_message, send_message
+from .const import (
+    DEFAULT_HANGUP_DELAY,
+    DEFAULT_HOST_HA,
+    DEFAULT_PIPER_PORT,
+    DEFAULT_SILENCE_SECONDS,
+    DEFAULT_WHISPER_LANGUAGE,
+    DEFAULT_WHISPER_PORT,
+    DOMAIN,
+    EVENT_TRANSCRIPT,
+    OPT_HANGUP_DELAY,
+    OPT_MP3_MEDIA,
+    OPT_MP3_PATH,
+    OPT_PHRASE_1,
+    OPT_PHRASE_2,
+    OPT_PIPER_HOST,
+    OPT_PIPER_PORT,
+    OPT_PIPER_VOICE,
+    OPT_SILENCE_SECONDS,
+    OPT_WHISPER_HOST,
+    OPT_WHISPER_LANGUAGE,
+    OPT_WHISPER_PORT,
+)
+from .rtp_capture import SPEECH_RMS, Upsampler2x, pcm_rms
+from .wyoming import SttStream, mp3_to_slin8k, pcm_to_slin8k, tts_pcm
+
+_LOGGER = logging.getLogger(__name__)
+
+MAX_LISTEN_SECONDS = 30  # durata massima dell'ascolto
+INITIAL_WAIT_SECONDS = 10  # attesa massima del primo suono
+PENDING_TTL = 60  # secondi di validità di una chiamata annunciata dal webhook
+PENDING_KEY = f"{DOMAIN}_pending"
+LOCAL_MEDIA_PREFIX = "media-source://media_source/local/"
+HA_MEDIA_DIR = "/media/"
+
+
+# ---- chiamate annunciate dal dialplan (webhook) ----
+
+
+def remember_call(hass: HomeAssistant, call_id: str, caller: str) -> None:
+    """Ricorda il chiamante di una chiamata, in attesa della connessione AudioSocket."""
+    pending: dict[str, dict[str, Any]] = hass.data.setdefault(PENDING_KEY, {})
+    now = time.monotonic()
+    for key in [k for k, v in pending.items() if now - v["ts"] > PENDING_TTL]:
+        pending.pop(key, None)
+    pending[call_id] = {"caller": caller, "ts": now}
+
+
+def _take_call(hass: HomeAssistant, call_id: str) -> str:
+    info = hass.data.get(PENDING_KEY, {}).pop(call_id, None)
+    return info["caller"] if info else ""
+
+
+async def webhook_call(hass: HomeAssistant, webhook_id: str, request: web.Request) -> web.Response:
+    """Riceve dal dialplan UUID e numero del chiamante, prima della connessione AudioSocket."""
+    data = await request.post()
+    call_id = str(data.get("uuid", "")).strip()
+    caller = str(data.get("caller", "")).strip()
+    if call_id:
+        remember_call(hass, call_id, caller)
+    return web.Response(text="ok")
+
+
+# ---- server TCP ----
+
+
+async def handle_connection(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    reader: asyncio.StreamReader,
+    writer: asyncio.StreamWriter,
+) -> None:
+    """Gestisce una chiamata: legge l'UUID, poi esegue lo scenario."""
+    call_id = ""
+    try:
+        kind, payload = await read_message(reader)
+        if kind != KIND_UUID or len(payload) != 16:
+            _LOGGER.warning("SpamCheck: primo messaggio AudioSocket non valido")
+            return
+        call_id = str(uuid_lib.UUID(bytes=payload))
+        caller = _take_call(hass, call_id)
+        queue: asyncio.Queue[bytes] = asyncio.Queue()
+        ended = asyncio.Event()
+        pump = asyncio.create_task(pump_audio(reader, queue, ended))
+        try:
+            await _scenario(hass, entry, writer, queue, ended, call_id, caller)
+        finally:
+            pump.cancel()
+            try:
+                await send_message(writer, KIND_HANGUP)
+            except (ConnectionError, OSError):
+                pass
+    except asyncio.CancelledError:
+        raise
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("SpamCheck: chiamata %s interrotta: %s", call_id, err)
+    finally:
+        writer.close()
+
+
+# ---- scenario ----
+
+
+def _text(opts: dict[str, Any], key: str) -> str:
+    return (opts.get(key, "") or "").strip()
+
+
+async def _say(writer: asyncio.StreamWriter, text: str, opts: dict[str, Any]) -> None:
+    pcm, rate = await tts_pcm(
+        opts.get(OPT_PIPER_HOST, DEFAULT_HOST_HA),
+        int(opts.get(OPT_PIPER_PORT, DEFAULT_PIPER_PORT)),
+        text,
+        opts.get(OPT_PIPER_VOICE, ""),
+    )
+    await play_pcm(writer, await pcm_to_slin8k(pcm, rate))
+
+
+def _mp3_path(opts: dict[str, Any]) -> str:
+    """Percorso del file audio da riprodurre (testo libero o file scelto dai Media)."""
+    path = _text(opts, OPT_MP3_PATH)
+    if path:
+        return path
+    media = opts.get(OPT_MP3_MEDIA) or {}
+    content_id = media.get("media_content_id", "") if isinstance(media, dict) else ""
+    if content_id.startswith(LOCAL_MEDIA_PREFIX):
+        return HA_MEDIA_DIR + unquote(content_id[len(LOCAL_MEDIA_PREFIX) :])
+    return ""
+
+
+async def _listen(
+    queue: asyncio.Queue[bytes], ended: asyncio.Event, opts: dict[str, Any]
+) -> str:
+    """Manda a Whisper l'audio del chiamante mentre parla; restituisce il testo."""
+    silence_limit = int(opts.get(OPT_SILENCE_SECONDS, DEFAULT_SILENCE_SECONDS))
+    stt = SttStream(
+        opts.get(OPT_WHISPER_HOST, DEFAULT_HOST_HA),
+        int(opts.get(OPT_WHISPER_PORT, DEFAULT_WHISPER_PORT)),
+        opts.get(OPT_WHISPER_LANGUAGE, DEFAULT_WHISPER_LANGUAGE),
+    )
+    # Scarta l'audio arrivato durante le frasi: si ascolta solo da adesso in poi
+    while not queue.empty():
+        queue.get_nowait()
+    upsampler = Upsampler2x()
+    await stt.start()
+    try:
+        loop = asyncio.get_running_loop()
+        started = last_speech = loop.time()
+        heard = False
+        while loop.time() - started < MAX_LISTEN_SECONDS and not ended.is_set():
+            limit = silence_limit if heard else INITIAL_WAIT_SECONDS
+            try:
+                pcm8k = await asyncio.wait_for(queue.get(), 1)
+            except asyncio.TimeoutError:
+                if loop.time() - last_speech >= limit:
+                    break
+                continue
+            samples = struct.unpack(f"<{len(pcm8k) // 2}h", pcm8k[: len(pcm8k) // 2 * 2])
+            frame16k = struct.pack(f"<{2 * len(samples)}h", *upsampler.process(list(samples)))
+            await stt.send(frame16k)
+            if pcm_rms(frame16k) > SPEECH_RMS:
+                heard = True
+                last_speech = loop.time()
+            elif loop.time() - last_speech >= limit:
+                break
+        return await stt.finish()
+    finally:
+        await stt.close()
+
+
+async def _scenario(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    writer: asyncio.StreamWriter,
+    queue: asyncio.Queue[bytes],
+    ended: asyncio.Event,
+    call_id: str,
+    caller: str,
+) -> None:
+    opts = entry.options
+
+    phrase_1 = _text(opts, OPT_PHRASE_1)
+    if phrase_1:
+        await _say(writer, phrase_1, opts)
+
+    text = await _listen(queue, ended, opts)
+    _LOGGER.warning("SpamCheck: trascrizione su %s: %s", call_id, text)
+    hass.bus.async_fire(EVENT_TRANSCRIPT, {"channel_id": call_id, "text": text})
+    persistent_notification.async_create(
+        hass,
+        f"Chiamante: {caller or 'sconosciuto'}\n\nTesto: \"{text or '(nessun testo riconosciuto)'}\"",
+        title="SpamCheck: messaggio ricevuto",
+        notification_id=f"spamcheck_{call_id}",
+    )
+
+    phrase_2 = _text(opts, OPT_PHRASE_2)
+    if phrase_2 and not ended.is_set():
+        await _say(writer, phrase_2, opts)
+
+    path = _mp3_path(opts)
+    if path and not ended.is_set():
+        await play_pcm(writer, await mp3_to_slin8k(path))
+
+    await asyncio.sleep(int(opts.get(OPT_HANGUP_DELAY, DEFAULT_HANGUP_DELAY)))
