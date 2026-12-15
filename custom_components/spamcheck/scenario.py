@@ -41,6 +41,7 @@ from .wyoming import mp3_to_wav_8k, pcm_to_wav_8k, stt_text, tts_pcm
 _LOGGER = logging.getLogger(__name__)
 
 AUDIO_STORE = f"{DOMAIN}_audio"
+ASTERISK_PREFIX = "asterisk:"
 AUDIO_TTL = 300  # secondi di validità di un audio generato
 
 
@@ -132,7 +133,11 @@ async def run_scenario(
             await _say(hass, client, channel_id, phrase_2, opts)
 
         mp3_path = opts.get(OPT_MP3_PATH, "")
-        if mp3_path:
+        if mp3_path.startswith(ASTERISK_PREFIX):
+            # File mp3 già sul server Asterisk (modulo format_mp3), nome senza estensione
+            sound = mp3_path[len(ASTERISK_PREFIX):]
+            await client.play_and_wait(channel_id, f"sound:{sound}")
+        elif mp3_path:
             wav = await mp3_to_wav_8k(mp3_path)
             url = _serve_audio(hass, wav)
             await client.play_and_wait(channel_id, url)
