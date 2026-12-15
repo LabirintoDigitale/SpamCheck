@@ -82,9 +82,11 @@ class RtpListener(asyncio.DatagramProtocol):
 
     def __init__(self) -> None:
         self.frames: asyncio.Queue[bytes] = asyncio.Queue()
+        self.packets = 0  # pacchetti UDP ricevuti, anche se non validi
         self._upsampler = Upsampler2x()
 
     def datagram_received(self, data: bytes, addr: tuple[str, int]) -> None:
+        self.packets += 1
         payload = rtp_payload(data)
         if not payload:
             return

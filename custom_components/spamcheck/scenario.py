@@ -137,6 +137,7 @@ async def _listen(
     ext_id: str | None = None
     bridge_id: str | None = None
     captured = bytearray()
+    sent = 0
     try:
         await stt.start()
         ext_id, bridge_id = await client.start_capture(channel_id, DEFAULT_HOST_HA, port)
@@ -152,6 +153,7 @@ async def _listen(
                     break
                 continue
             captured += frame
+            sent += 1
             await stt.send(frame)
             if pcm_rms(frame) > SPEECH_RMS:
                 heard = True
@@ -160,6 +162,12 @@ async def _listen(
                 break
         return await stt.finish()
     finally:
+        _LOGGER.warning(
+            "SpamCheck: ascolto su %s concluso, pacchetti UDP ricevuti=%d, blocchi audio=%d",
+            channel_id,
+            protocol.packets,
+            sent,
+        )
         transport.close()
         await client.stop_capture(ext_id, bridge_id)
         await stt.close()
@@ -191,7 +199,7 @@ async def run_scenario(
             await _say(hass, client, channel_id, phrase_1, opts)
 
         text = await _listen(hass, client, channel_id, opts)
-        _LOGGER.info("SpamCheck: trascrizione su %s: %s", channel_id, text)
+        _LOGGER.warning("SpamCheck: trascrizione su %s: %s", channel_id, text)
         hass.bus.async_fire(EVENT_TRANSCRIPT, {"channel_id": channel_id, "text": text})
         persistent_notification.async_create(
             hass,
