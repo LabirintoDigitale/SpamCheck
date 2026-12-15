@@ -61,11 +61,11 @@ def _options_schema(options: dict[str, Any]) -> vol.Schema:
     return vol.Schema(
         {
             vol.Optional(OPT_AUTO_ANSWER, default=d(OPT_AUTO_ANSWER, False)): bool,
-            vol.Optional(OPT_PHRASE_1, default=d(OPT_PHRASE_1, "")): str,
+            vol.Optional(OPT_PHRASE_1, description={"suggested_value": d(OPT_PHRASE_1, "")}): selector.TextSelector(),
             vol.Optional(OPT_PIPER_HOST, default=d(OPT_PIPER_HOST, DEFAULT_HOST_HA)): str,
             vol.Optional(OPT_PIPER_PORT, default=d(OPT_PIPER_PORT, DEFAULT_PIPER_PORT)): int,
-            vol.Optional(OPT_PIPER_VOICE, default=d(OPT_PIPER_VOICE, "")): str,
-            vol.Optional(OPT_PHRASE_2, default=d(OPT_PHRASE_2, "")): str,
+            vol.Optional(OPT_PIPER_VOICE, description={"suggested_value": d(OPT_PIPER_VOICE, "")}): selector.TextSelector(),
+            vol.Optional(OPT_PHRASE_2, description={"suggested_value": d(OPT_PHRASE_2, "")}): selector.TextSelector(),
             vol.Optional(OPT_WHISPER_HOST, default=d(OPT_WHISPER_HOST, DEFAULT_HOST_HA)): str,
             vol.Optional(OPT_WHISPER_PORT, default=d(OPT_WHISPER_PORT, DEFAULT_WHISPER_PORT)): int,
             vol.Optional(
@@ -77,7 +77,7 @@ def _options_schema(options: dict[str, Any]) -> vol.Schema:
             vol.Optional(OPT_MP3_MEDIA): selector.MediaSelector(
                 selector.MediaSelectorConfig(accept=["audio/*"])
             ),
-            vol.Optional(OPT_MP3_PATH, default=d(OPT_MP3_PATH, "")): str,
+            vol.Optional(OPT_MP3_PATH, description={"suggested_value": d(OPT_MP3_PATH, "")}): selector.TextSelector(),
             vol.Optional(
                 OPT_HANGUP_DELAY, default=d(OPT_HANGUP_DELAY, DEFAULT_HANGUP_DELAY)
             ): vol.All(int, vol.Range(min=0, max=55)),
