@@ -11,6 +11,7 @@ from homeassistant.helpers import selector
 from homeassistant.data_entry_flow import FlowResult
 
 from .ari_client import AriAuthError, AriClient, AriConnectionError
+from .wyoming import describe, piper_voice_names
 from .const import (
     CONF_APP_NAME,
     CONF_HOST,
@@ -54,9 +55,20 @@ DATA_SCHEMA = vol.Schema(
 )
 
 
-def _options_schema(options: dict[str, Any]) -> vol.Schema:
+def _options_schema(options: dict[str, Any], voices: list[str]) -> vol.Schema:
     def d(key: str, default: Any) -> Any:
         return options.get(key, default)
+
+    if voices:
+        voice_field = selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=voices,
+                custom_value=True,
+                mode=selector.SelectSelectorMode.DROPDOWN,
+            )
+        )
+    else:
+        voice_field = selector.TextSelector()
 
     return vol.Schema(
         {
@@ -64,7 +76,7 @@ def _options_schema(options: dict[str, Any]) -> vol.Schema:
             vol.Optional(OPT_PHRASE_1, description={"suggested_value": d(OPT_PHRASE_1, "")}): selector.TextSelector(),
             vol.Optional(OPT_PIPER_HOST, default=d(OPT_PIPER_HOST, DEFAULT_HOST_HA)): str,
             vol.Optional(OPT_PIPER_PORT, default=d(OPT_PIPER_PORT, DEFAULT_PIPER_PORT)): int,
-            vol.Optional(OPT_PIPER_VOICE, description={"suggested_value": d(OPT_PIPER_VOICE, "")}): selector.TextSelector(),
+            vol.Optional(OPT_PIPER_VOICE, description={"suggested_value": d(OPT_PIPER_VOICE, "")}): voice_field,
             vol.Optional(OPT_PHRASE_2, description={"suggested_value": d(OPT_PHRASE_2, "")}): selector.TextSelector(),
             vol.Optional(OPT_WHISPER_HOST, default=d(OPT_WHISPER_HOST, DEFAULT_HOST_HA)): str,
             vol.Optional(OPT_WHISPER_PORT, default=d(OPT_WHISPER_PORT, DEFAULT_WHISPER_PORT)): int,
@@ -141,9 +153,19 @@ class SpamCheckOptionsFlow(config_entries.OptionsFlow):
     ) -> FlowResult:
         if user_input is not None:
             return self.async_create_entry(title="", data=user_input)
+        options = self.config_entry.options
+        voices: list[str] = []
+        try:
+            info = await describe(
+                options.get(OPT_PIPER_HOST, DEFAULT_HOST_HA),
+                int(options.get(OPT_PIPER_PORT, DEFAULT_PIPER_PORT)),
+            )
+            voices = piper_voice_names(info)
+        except Exception:  # noqa: BLE001
+            voices = []  # Piper non raggiungibile: campo di testo libero
         return self.async_show_form(
             step_id="init",
-            data_schema=_options_schema(self.config_entry.options),
+            data_schema=_options_schema(options, voices),
         )
 
 

@@ -131,3 +131,38 @@ async def pcm_to_wav_8k(pcm: bytes, rate: int) -> bytes:
 async def mp3_to_wav_8k(path: str) -> bytes:
     """File mp3 -> WAV 8 kHz, formato usato da Asterisk."""
     return await _ffmpeg(["-i", path, "-ar", "8000", "-ac", "1", "-f", "wav", "pipe:1"])
+
+
+async def describe(host: str, port: int) -> dict[str, Any]:
+    """Chiede al servizio Wyoming la sua descrizione (voci, modelli). Serve anche come test di raggiungibilità."""
+
+    async def _run() -> dict[str, Any]:
+        reader, writer = await asyncio.open_connection(host, port)
+        try:
+            await _write_event(writer, "describe")
+            while True:
+                event = await _read_event(reader)
+                if event is None:
+                    raise RuntimeError("nessuna risposta dal servizio")
+                etype, edata, _ = event
+                if etype == "info":
+                    return edata
+        finally:
+            await _close(writer)
+
+    return await asyncio.wait_for(_run(), 10)
+
+
+def piper_voice_names(info: dict[str, Any], lang: str = "it") -> list[str]:
+    """Nomi delle voci Piper, prima quelle nella lingua indicata, altrimenti tutte."""
+    italian: list[str] = []
+    everything: list[str] = []
+    for program in info.get("tts", []):
+        for voice in program.get("voices", []):
+            name = voice.get("name")
+            if not name:
+                continue
+            everything.append(name)
+            if any(str(code).lower().startswith(lang) for code in voice.get("languages", [])):
+                italian.append(name)
+    return sorted(set(italian or everything))
