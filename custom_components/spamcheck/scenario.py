@@ -117,7 +117,7 @@ async def run_scenario(
     try:
         await client.answer(channel_id)
 
-        phrase_1 = opts.get(OPT_PHRASE_1, "")
+        phrase_1 = (opts.get(OPT_PHRASE_1, "") or "").strip()
         if phrase_1:
             await _say(hass, client, channel_id, phrase_1, opts)
 
@@ -143,11 +143,11 @@ async def run_scenario(
             notification_id=f"spamcheck_{channel_id}",
         )
 
-        phrase_2 = opts.get(OPT_PHRASE_2, "")
+        phrase_2 = (opts.get(OPT_PHRASE_2, "") or "").strip()
         if phrase_2:
             await _say(hass, client, channel_id, phrase_2, opts)
 
-        mp3_path = opts.get(OPT_MP3_PATH, "")
+        mp3_path = (opts.get(OPT_MP3_PATH, "") or "").strip()
         media = opts.get(OPT_MP3_MEDIA) or {}
         content_id = media.get("media_content_id", "") if isinstance(media, dict) else ""
         if not mp3_path and content_id.startswith(LOCAL_MEDIA_PREFIX):
