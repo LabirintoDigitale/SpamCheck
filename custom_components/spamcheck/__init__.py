@@ -75,7 +75,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if entry.options.get(OPT_AUTO_ANSWER):
             client = hass.data[DOMAIN][entry.entry_id]
             hass.async_create_background_task(
-                run_scenario(hass, entry, client, payload["channel_id"]),
+                run_scenario(
+                    hass, entry, client, payload["channel_id"], payload.get("caller_number", "")
+                ),
                 f"spamcheck_scenario_{payload['channel_id']}",
             )
 

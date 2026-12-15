@@ -10,6 +10,7 @@ from typing import Any
 from urllib.parse import unquote
 
 from aiohttp import web
+from homeassistant.components import persistent_notification
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -105,7 +106,11 @@ async def _say(
 
 
 async def run_scenario(
-    hass: HomeAssistant, entry: ConfigEntry, client: AriClient, channel_id: str
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    client: AriClient,
+    channel_id: str,
+    caller_number: str = "",
 ) -> None:
     """Esegue lo scenario completo su una chiamata."""
     opts = entry.options
@@ -131,6 +136,12 @@ async def run_scenario(
         )
         _LOGGER.info("SpamCheck: trascrizione su %s: %s", channel_id, text)
         hass.bus.async_fire(EVENT_TRANSCRIPT, {"channel_id": channel_id, "text": text})
+        persistent_notification.async_create(
+            hass,
+            f"Chiamante: {caller_number or 'sconosciuto'}\n\nTesto: \"{text or '(nessun testo riconosciuto)'}\"",
+            title="SpamCheck: messaggio ricevuto",
+            notification_id=f"spamcheck_{channel_id}",
+        )
 
         phrase_2 = opts.get(OPT_PHRASE_2, "")
         if phrase_2:
