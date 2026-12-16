@@ -68,12 +68,20 @@ INITIAL_WAIT_SECONDS = 10  # attesa massima del primo suono
 PENDING_TTL = 60  # secondi di validità di una chiamata annunciata dal webhook
 PENDING_KEY = f"{DOMAIN}_pending"
 _CALL_START: dict[str, float] = {}
+_DEBUG_PATH: str | None = None  # file di debug in /config, scritto a ogni passo
 
 
 def _mark(call_id: str, label: str) -> None:
     """Registra un passo della chiamata con il tempo trascorso dall'inizio."""
     start = _CALL_START.setdefault(call_id, time.monotonic())
-    _LOGGER.warning("SpamCheck: [%s +%.2f s] %s", call_id[:8], time.monotonic() - start, label)
+    elapsed = time.monotonic() - start
+    _LOGGER.warning("SpamCheck: [%s +%.2f s] %s", call_id[:8], elapsed, label)
+    if _DEBUG_PATH:
+        try:
+            with open(_DEBUG_PATH, "a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%H:%M:%S')} [{call_id[:8]} +{elapsed:.2f} s] {label}\n")
+        except OSError:
+            pass
 LOCAL_MEDIA_PREFIX = "media-source://media_source/local/"
 HA_MEDIA_DIR = "/media/"
 
@@ -115,6 +123,8 @@ async def handle_connection(
     writer: asyncio.StreamWriter,
 ) -> None:
     """Gestisce una chiamata: legge l'UUID, poi esegue lo scenario."""
+    global _DEBUG_PATH
+    _DEBUG_PATH = hass.config.path("spamcheck_debug.log")
     call_id = ""
     try:
         kind, payload = await read_message(reader)
@@ -153,6 +163,8 @@ async def handle_connection(
             exc_info=True,
         )
     finally:
+        if call_id:
+            _mark(call_id, "fine connessione")
         _CALL_START.pop(call_id, None)
         writer.close()
 
@@ -415,6 +427,10 @@ async def _scenario(
             prepared.cancel()
 
     path = _mp3_path(opts)
+    mark(
+        f"prima della musica: chiamata {'chiusa' if ended.is_set() else 'attiva'}, "
+        f"file {'impostato' if path else 'non impostato'}"
+    )
     if path and not ended.is_set():
         mark("file audio inizio")
         await _play_file(out_queue, path, ended)
