@@ -61,7 +61,8 @@ from .wyoming import SttStream, mp3_stream, tts_stream
 _LOGGER = logging.getLogger(__name__)
 
 MAX_LISTEN_SECONDS = 40  # durata massima dell'ascolto
-PAUSE_SECONDS = 0.6  # pausa che chiude un pezzo di parlato, da trascrivere subito
+PAUSE_SECONDS = 0.4  # pausa che chiude un pezzo di parlato, da trascrivere subito
+MAX_PIECE_SECONDS = 2.0  # durata massima di un pezzo: oltre, si chiude anche senza pausa
 FRAME_SECONDS = 0.02  # durata di un frame audio ricevuto da Asterisk
 PLAY_TIMEOUT = 300  # limite di sicurezza per la riproduzione di una frase o di un file
 INITIAL_WAIT_SECONDS = 10  # attesa massima del primo suono
@@ -290,6 +291,7 @@ async def _listen(
     stt: SttStream | None = None  # pezzo in corso: aperto solo quando si parla
     clock = 0.0  # secondi di audio ricevuto
     last_speech = 0.0
+    piece_start = 0.0  # inizio del pezzo in corso
     heard = False
 
     async def finish_segment() -> None:
@@ -327,11 +329,14 @@ async def _listen(
                 if stt is None:
                     stt = SttStream(whisper_host, whisper_port, language)
                     await stt.start()
+                    piece_start = clock
                 await stt.send(frame16k)
             elif stt is not None:
                 await stt.send(frame16k)  # silenzio dentro il pezzo
             # Pausa dopo il parlato: il pezzo va a Whisper mentre il chiamante continua
-            if stt is not None and clock - last_speech >= PAUSE_SECONDS:
+            if stt is not None and (
+                clock - last_speech >= PAUSE_SECONDS or clock - piece_start >= MAX_PIECE_SECONDS
+            ):
                 mark("pausa: trascrivo il pezzo")
                 await finish_segment()
                 mark("pezzo trascritto")
