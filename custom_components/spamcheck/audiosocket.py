@@ -295,13 +295,11 @@ async def _listen(
     piece_start = 0.0  # inizio del pezzo in corso
     heard = False
 
-    async def send_piece(segment: SttStream) -> str:
-        _LOGGER.warning(
-            "SpamCheck: pezzo inviato a Whisper: %d blocchi, %d byte",
-            segment.chunks,
-            segment.sent_bytes,
-        )
-        return (await segment.finish()).strip()
+    async def send_piece(segment: SttStream, number: int) -> str:
+        mark(f"pezzo {number} inviato a Whisper ({segment.chunks} blocchi)")
+        text = (await segment.finish()).strip()
+        mark(f"pezzo {number} trascritto: {len(text)} caratteri")
+        return text
 
     try:
         while clock < MAX_LISTEN_SECONDS and not ended.is_set():
@@ -334,13 +332,13 @@ async def _listen(
             ):
                 mark("pausa: invio il pezzo a Whisper")
                 segment, stt = stt, None
-                tasks.append(asyncio.create_task(send_piece(segment)))
+                tasks.append(asyncio.create_task(send_piece(segment, len(tasks) + 1)))
             if clock - last_speech >= (silence_limit if heard else INITIAL_WAIT_SECONDS):
                 break
         if stt is not None:
             mark("ascolto chiuso, invio l'ultimo pezzo")
             segment, stt = stt, None
-            tasks.append(asyncio.create_task(send_piece(segment)))
+            tasks.append(asyncio.create_task(send_piece(segment, len(tasks) + 1)))
         return tasks
     finally:
         if stt is not None:
