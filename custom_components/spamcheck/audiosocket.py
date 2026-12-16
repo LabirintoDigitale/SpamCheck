@@ -121,6 +121,24 @@ async def webhook_call(hass: HomeAssistant, webhook_id: str, request: web.Reques
     return web.Response(text="ok")
 
 
+async def webhook_message(hass: HomeAssistant, webhook_id: str, request: web.Request) -> web.Response:
+    """Riceve dal dialplan un SIP MESSAGE letto da Asterisk: notifica e inoltro agli interni."""
+    sender = str(request.query.get("from", "")).strip()[:80]
+    text = str(request.query.get("text", "")).strip()[:1000]
+    if not text:
+        return web.Response(text="testo mancante", status=400)
+    persistent_notification.async_create(
+        hass,
+        f"Da: {sender or 'sconosciuto'}\n\nMessaggio: \"{text}\"",
+        title="SpamCheck: messaggio dall'app",
+        notification_id=f"spamcheck_msg_{uuid_lib.uuid4().hex}",
+    )
+    entries = hass.config_entries.async_entries(DOMAIN)
+    if entries:
+        await _notify_extensions(hass, entries[0], "messaggio", sender, text, kind="messaggio")
+    return web.Response(text="ok")
+
+
 # ---- server TCP ----
 
 
@@ -357,7 +375,12 @@ def _parse_extensions(raw: str | None) -> list[tuple[str, str]]:
 
 
 async def _notify_extensions(
-    hass: HomeAssistant, entry: ConfigEntry, call_id: str, caller: str, text: str
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    call_id: str,
+    caller: str,
+    text: str,
+    kind: str = "chiamata",
 ) -> None:
     """Invia il testo della chiamata come SIP MESSAGE agli interni configurati, via AMI."""
     targets = _parse_extensions(entry.options.get(OPT_NOTIFY_EXTENSIONS, ""))
@@ -370,7 +393,7 @@ async def _notify_extensions(
         return
     user = entry.options.get(OPT_AMI_USER) or DEFAULT_AMI_USER
     host = entry.data.get(CONF_HOST, "")
-    body = f"SpamCheck: chiamata da {caller or 'sconosciuto'}. Testo: {text or '(nessun testo riconosciuto)'}"
+    body = f"SpamCheck: {kind} da {caller or 'sconosciuto'}. Testo: {text or '(nessun testo riconosciuto)'}"
     for tech, resource in targets:
         target = ami_target(tech, resource)
         try:

@@ -49,6 +49,8 @@ DEFAULT_AUDIOSOCKET_PORT = 9093
 # Webhook che il dialplan chiama prima di AudioSocket, con UUID e numero del chiamante.
 # È un segreto: va scritto uguale nel dialplan.
 WEBHOOK_ID = "spamcheck_call_k7x9q2"
+# Webhook per i messaggi inoltrati dal dialplan (SIP MESSAGE letti da Asterisk)
+WEBHOOK_MSG_ID = "spamcheck_msg_w7p3k1"
 
 # Evento HA emesso per ogni chiamata entrata in Stasis
 EVENT_CALL = "spamcheck_call"

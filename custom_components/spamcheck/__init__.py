@@ -15,7 +15,7 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 
 from .ari_client import AriClient
-from .audiosocket import handle_connection, webhook_call
+from .audiosocket import handle_connection, webhook_call, webhook_message
 from .const import (
     CONF_APP_NAME,
     CONF_HOST,
@@ -32,6 +32,7 @@ from .const import (
     SERVICE_HANGUP,
     SERVICE_PLAY,
     WEBHOOK_ID,
+    WEBHOOK_MSG_ID,
 )
 from .scenario import register_audio_view, run_scenario
 
@@ -145,6 +146,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # AudioSocket: il dialplan manda qui l'audio della chiamata (porta TCP)
     if not hass.data[DOMAIN].get("webhook_registered"):
         webhook.async_register(hass, DOMAIN, "SpamCheck chiamata", WEBHOOK_ID, webhook_call)
+        webhook.async_register(
+            hass,
+            DOMAIN,
+            "SpamCheck messaggio",
+            WEBHOOK_MSG_ID,
+            webhook_message,
+            allowed_methods=["GET", "POST"],
+        )
         hass.data[DOMAIN]["webhook_registered"] = True
     server = await asyncio.start_server(
         lambda reader, writer: handle_connection(hass, entry, reader, writer),
