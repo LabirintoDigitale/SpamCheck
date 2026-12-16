@@ -122,6 +122,7 @@ async def handle_connection(
             _LOGGER.warning("SpamCheck: primo messaggio AudioSocket non valido")
             return
         call_id = str(uuid_lib.UUID(bytes=payload))
+        _CALL_START[call_id] = time.monotonic()  # ogni chiamata riparte da zero
         _mark(call_id, "chiamata iniziata")
         caller = _take_call(hass, call_id)
         queue: asyncio.Queue[bytes] = asyncio.Queue()
@@ -181,15 +182,18 @@ def _frame_sink(out_queue: asyncio.Queue[bytes]) -> tuple[Any, Any]:
     return sink, flush
 
 
-async def _wait_drained(out_queue: asyncio.Queue[bytes]) -> None:
+async def _wait_drained(out_queue: asyncio.Queue[bytes], ended: asyncio.Event) -> None:
     """Attende che la coda si svuoti, cioè che l'audio sia uscito tutto sulla linea."""
     loop = asyncio.get_running_loop()
     deadline = loop.time() + PLAY_TIMEOUT
-    while not out_queue.empty() and loop.time() < deadline:
+    # Se la chiamata finisce, la coda non si svuota più: si smette subito
+    while not out_queue.empty() and loop.time() < deadline and not ended.is_set():
         await asyncio.sleep(FRAME_INTERVAL)
 
 
-async def _say(out_queue: asyncio.Queue[bytes], text: str, opts: dict[str, Any]) -> None:
+async def _say(
+    out_queue: asyncio.Queue[bytes], text: str, opts: dict[str, Any], ended: asyncio.Event
+) -> None:
     sink, flush = _frame_sink(out_queue)
     try:
         produced = await tts_stream(
@@ -212,11 +216,11 @@ async def _say(out_queue: asyncio.Queue[bytes], text: str, opts: dict[str, Any])
         produced,
         produced / 16000,
     )
-    await _wait_drained(out_queue)
+    await _wait_drained(out_queue, ended)
     _LOGGER.warning("SpamCheck: riproduzione della frase completata")
 
 
-async def _play_file(out_queue: asyncio.Queue[bytes], path: str) -> None:
+async def _play_file(out_queue: asyncio.Queue[bytes], path: str, ended: asyncio.Event) -> None:
     """Riproduce un file audio in streaming: ffmpeg lo converte mentre viene inviato."""
     sink, flush = _frame_sink(out_queue)
     try:
@@ -235,7 +239,7 @@ async def _play_file(out_queue: asyncio.Queue[bytes], path: str) -> None:
         produced,
         produced / 16000,
     )
-    await _wait_drained(out_queue)
+    await _wait_drained(out_queue, ended)
     _LOGGER.warning("SpamCheck: riproduzione del file completata")
 
 
@@ -378,7 +382,7 @@ async def _scenario(
     phrase_1 = _text(opts, OPT_PHRASE_1)
     if phrase_1:
         mark("frase 1 inizio")
-        await _say(out_queue, phrase_1, opts)
+        await _say(out_queue, phrase_1, opts, ended)
         mark("frase 1 fine")
 
     # La seconda frase si prepara mentre si ascolta, così parte subito dopo la trascrizione
@@ -403,7 +407,7 @@ async def _scenario(
             while not frames.empty():
                 out_queue.put_nowait(frames.get_nowait())
             mark("frase 2 inizio")
-            await _wait_drained(out_queue)
+            await _wait_drained(out_queue, ended)
             mark("frase 2 fine")
             _LOGGER.warning("SpamCheck: riproduzione della frase 2 completata")
     finally:
@@ -413,7 +417,7 @@ async def _scenario(
     path = _mp3_path(opts)
     if path and not ended.is_set():
         mark("file audio inizio")
-        await _play_file(out_queue, path)
+        await _play_file(out_queue, path, ended)
         mark("file audio fine")
 
     hangup_delay = int(opts.get(OPT_HANGUP_DELAY, DEFAULT_HANGUP_DELAY))
