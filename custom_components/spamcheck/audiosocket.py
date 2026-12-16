@@ -23,6 +23,8 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from .audiosocket_proto import (
+    FRAME_BYTES,
+    FRAME_INTERVAL,
     KIND_HANGUP,
     KIND_UUID,
     play_pcm,
@@ -54,7 +56,7 @@ from .const import (
     OPT_WHISPER_PORT,
 )
 from .rtp_capture import SPEECH_RMS, Upsampler2x, pcm_rms
-from .wyoming import SttStream, mp3_to_slin8k, pcm_to_slin8k, tts_pcm
+from .wyoming import SttStream, mp3_to_slin8k, tts_stream
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -150,28 +152,42 @@ def _text(opts: dict[str, Any], key: str) -> str:
 
 
 async def _say(out_queue: asyncio.Queue[bytes], text: str, opts: dict[str, Any]) -> None:
+    # Streaming: i pezzi di audio di Piper vanno in coda man mano che arrivano
+    buffer = bytearray()
+
+    async def sink(chunk: bytes) -> None:
+        buffer.extend(chunk)
+        while len(buffer) >= FRAME_BYTES:
+            out_queue.put_nowait(bytes(buffer[:FRAME_BYTES]))
+            del buffer[:FRAME_BYTES]
+
     try:
-        pcm, rate = await tts_pcm(
+        produced = await tts_stream(
             opts.get(OPT_PIPER_HOST, DEFAULT_HOST_HA),
             int(opts.get(OPT_PIPER_PORT, DEFAULT_PIPER_PORT)),
             text,
             opts.get(OPT_PIPER_VOICE, ""),
+            sink,
         )
     except BaseException as err:
         _LOGGER.warning(
-            "SpamCheck: sintesi Piper terminata con %s: %r",
+            "SpamCheck: sintesi Piper in streaming terminata con %s: %r",
             type(err).__name__,
             err,
         )
         raise
-    slin = await pcm_to_slin8k(pcm, rate)
+    if buffer:
+        out_queue.put_nowait(bytes(buffer).ljust(FRAME_BYTES, b"\x00"))
     _LOGGER.warning(
-        "SpamCheck: Piper ha prodotto %d byte a %d Hz, riproduco %.1f s",
-        len(pcm),
-        rate,
-        len(slin) / 16000,
+        "SpamCheck: Piper in streaming ha prodotto %d byte a 8 kHz (%.1f s)",
+        produced,
+        produced / 16000,
     )
-    await play_pcm(out_queue, slin)
+    # Attende che la coda si svuoti, cioè che la frase sia uscita tutta sulla linea
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 60
+    while not out_queue.empty() and loop.time() < deadline:
+        await asyncio.sleep(FRAME_INTERVAL)
     _LOGGER.warning("SpamCheck: riproduzione della frase completata")
 
 

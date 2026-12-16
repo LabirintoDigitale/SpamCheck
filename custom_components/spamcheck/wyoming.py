@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 WYOMING_TIMEOUT = 60
@@ -77,6 +78,87 @@ async def tts_pcm(host: str, port: int, text: str, voice: str = "") -> tuple[byt
             await _close(writer)
 
     return await asyncio.wait_for(_run(), WYOMING_TIMEOUT)
+
+
+async def tts_stream(
+    host: str,
+    port: int,
+    text: str,
+    voice: str,
+    sink: Callable[[bytes], Awaitable[None]],
+) -> int:
+    """Sintetizza con Piper e manda l'audio a 8 kHz a `sink` mentre arriva.
+
+    Restituisce i byte prodotti a 8 kHz (PCM 16 bit mono, formato AudioSocket).
+    """
+    reader, writer = await asyncio.open_connection(host, port)
+    proc: asyncio.subprocess.Process | None = None
+    total = 0
+    try:
+        data: dict[str, Any] = {"text": text}
+        if voice:
+            data["voice"] = {"name": voice}
+        await _write_event(writer, "synthesize", data)
+        event = await asyncio.wait_for(_read_event(reader), WYOMING_TIMEOUT)
+        if event is None or event[0] != "audio-start":
+            raise RuntimeError("Piper non ha avviato l'audio")
+        rate = int(event[1].get("rate", 22050))
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg",
+            "-loglevel",
+            "error",
+            "-f",
+            "s16le",
+            "-ar",
+            str(rate),
+            "-ac",
+            "1",
+            "-i",
+            "pipe:0",
+            "-ar",
+            "8000",
+            "-ac",
+            "1",
+            "-f",
+            "s16le",
+            "pipe:1",
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        assert proc.stdin is not None and proc.stdout is not None
+        stdin = proc.stdin
+        stdout = proc.stdout
+
+        async def feed() -> None:
+            while True:
+                event = await asyncio.wait_for(_read_event(reader), WYOMING_TIMEOUT)
+                if event is None or event[0] == "audio-stop":
+                    break
+                if event[0] == "audio-chunk":
+                    stdin.write(event[2])
+                    await stdin.drain()
+            stdin.close()
+
+        async def pump() -> None:
+            nonlocal total
+            while True:
+                chunk = await stdout.read(4096)
+                if not chunk:
+                    break
+                total += len(chunk)
+                await sink(chunk)
+
+        await asyncio.gather(feed(), pump())
+        await proc.wait()
+        if proc.returncode != 0:
+            err = await proc.stderr.read() if proc.stderr else b""
+            raise RuntimeError(f"ffmpeg: {err.decode(errors='replace').strip()}")
+        return total
+    finally:
+        if proc is not None and proc.returncode is None:
+            proc.kill()
+        await _close(writer)
 
 
 async def stt_text(host: str, port: int, pcm16k: bytes, language: str) -> str:
