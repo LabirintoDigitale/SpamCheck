@@ -130,7 +130,13 @@ async def handle_connection(
     except asyncio.CancelledError:
         raise
     except Exception as err:  # noqa: BLE001
-        _LOGGER.warning("SpamCheck: chiamata %s interrotta: %s", call_id, err)
+        _LOGGER.warning(
+            "SpamCheck: chiamata %s interrotta: %s: %r",
+            call_id,
+            type(err).__name__,
+            err,
+            exc_info=True,
+        )
     finally:
         writer.close()
 
