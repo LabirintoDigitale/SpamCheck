@@ -27,7 +27,6 @@ from .audiosocket_proto import (
     FRAME_INTERVAL,
     KIND_HANGUP,
     KIND_UUID,
-    play_pcm,
     pump_audio,
     read_message,
     send_message,
@@ -56,11 +55,12 @@ from .const import (
     OPT_WHISPER_PORT,
 )
 from .rtp_capture import SPEECH_RMS, Upsampler2x, pcm_rms
-from .wyoming import SttStream, mp3_to_slin8k, tts_stream
+from .wyoming import SttStream, mp3_stream, tts_stream
 
 _LOGGER = logging.getLogger(__name__)
 
 MAX_LISTEN_SECONDS = 40  # durata massima dell'ascolto
+PLAY_TIMEOUT = 300  # limite di sicurezza per la riproduzione di una frase o di un file
 INITIAL_WAIT_SECONDS = 10  # attesa massima del primo suono
 PENDING_TTL = 60  # secondi di validità di una chiamata annunciata dal webhook
 PENDING_KEY = f"{DOMAIN}_pending"
@@ -151,8 +151,8 @@ def _text(opts: dict[str, Any], key: str) -> str:
     return (opts.get(key, "") or "").strip()
 
 
-async def _say(out_queue: asyncio.Queue[bytes], text: str, opts: dict[str, Any]) -> None:
-    # Streaming: i pezzi di audio di Piper vanno in coda man mano che arrivano
+def _frame_sink(out_queue: asyncio.Queue[bytes]) -> tuple[Any, Any]:
+    """Crea (sink, flush): il sink riceve audio a 8 kHz e lo spezza in frame da 20 ms in coda."""
     buffer = bytearray()
 
     async def sink(chunk: bytes) -> None:
@@ -161,6 +161,24 @@ async def _say(out_queue: asyncio.Queue[bytes], text: str, opts: dict[str, Any])
             out_queue.put_nowait(bytes(buffer[:FRAME_BYTES]))
             del buffer[:FRAME_BYTES]
 
+    def flush() -> None:
+        if buffer:
+            out_queue.put_nowait(bytes(buffer).ljust(FRAME_BYTES, b"\x00"))
+            buffer.clear()
+
+    return sink, flush
+
+
+async def _wait_drained(out_queue: asyncio.Queue[bytes]) -> None:
+    """Attende che la coda si svuoti, cioè che l'audio sia uscito tutto sulla linea."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + PLAY_TIMEOUT
+    while not out_queue.empty() and loop.time() < deadline:
+        await asyncio.sleep(FRAME_INTERVAL)
+
+
+async def _say(out_queue: asyncio.Queue[bytes], text: str, opts: dict[str, Any]) -> None:
+    sink, flush = _frame_sink(out_queue)
     try:
         produced = await tts_stream(
             opts.get(OPT_PIPER_HOST, DEFAULT_HOST_HA),
@@ -176,19 +194,37 @@ async def _say(out_queue: asyncio.Queue[bytes], text: str, opts: dict[str, Any])
             err,
         )
         raise
-    if buffer:
-        out_queue.put_nowait(bytes(buffer).ljust(FRAME_BYTES, b"\x00"))
+    flush()
     _LOGGER.warning(
         "SpamCheck: Piper in streaming ha prodotto %d byte a 8 kHz (%.1f s)",
         produced,
         produced / 16000,
     )
-    # Attende che la coda si svuoti, cioè che la frase sia uscita tutta sulla linea
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + 60
-    while not out_queue.empty() and loop.time() < deadline:
-        await asyncio.sleep(FRAME_INTERVAL)
+    await _wait_drained(out_queue)
     _LOGGER.warning("SpamCheck: riproduzione della frase completata")
+
+
+async def _play_file(out_queue: asyncio.Queue[bytes], path: str) -> None:
+    """Riproduce un file audio in streaming: ffmpeg lo converte mentre viene inviato."""
+    sink, flush = _frame_sink(out_queue)
+    try:
+        produced = await mp3_stream(path, sink)
+    except BaseException as err:
+        _LOGGER.warning(
+            "SpamCheck: riproduzione file %s terminata con %s: %r",
+            path,
+            type(err).__name__,
+            err,
+        )
+        raise
+    flush()
+    _LOGGER.warning(
+        "SpamCheck: file audio in streaming: %d byte a 8 kHz (%.1f s)",
+        produced,
+        produced / 16000,
+    )
+    await _wait_drained(out_queue)
+    _LOGGER.warning("SpamCheck: riproduzione del file completata")
 
 
 def _mp3_path(opts: dict[str, Any]) -> str:
@@ -289,6 +325,6 @@ async def _scenario(
 
     path = _mp3_path(opts)
     if path and not ended.is_set():
-        await play_pcm(out_queue, await mp3_to_slin8k(path))
+        await _play_file(out_queue, path)
 
     await asyncio.sleep(int(opts.get(OPT_HANGUP_DELAY, DEFAULT_HANGUP_DELAY)))

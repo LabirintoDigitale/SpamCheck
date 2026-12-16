@@ -161,6 +161,47 @@ async def tts_stream(
         await _close(writer)
 
 
+async def mp3_stream(path: str, sink: Callable[[bytes], Awaitable[None]]) -> int:
+    """Converte un file audio in PCM 8 kHz con ffmpeg e lo manda a `sink` mentre viene prodotto.
+
+    Restituisce i byte prodotti.
+    """
+    proc = await asyncio.create_subprocess_exec(
+        "ffmpeg",
+        "-loglevel",
+        "error",
+        "-i",
+        path,
+        "-ar",
+        "8000",
+        "-ac",
+        "1",
+        "-f",
+        "s16le",
+        "pipe:1",
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    assert proc.stdout is not None
+    total = 0
+    try:
+        while True:
+            chunk = await proc.stdout.read(4096)
+            if not chunk:
+                break
+            total += len(chunk)
+            await sink(chunk)
+        await proc.wait()
+        if proc.returncode != 0:
+            err = await proc.stderr.read() if proc.stderr else b""
+            raise RuntimeError(f"ffmpeg: {err.decode(errors='replace').strip()}")
+        return total
+    finally:
+        if proc.returncode is None:
+            proc.kill()
+
+
 async def stt_text(host: str, port: int, pcm16k: bytes, language: str) -> str:
     """Trascrive PCM 16 bit mono a 16 kHz con Whisper. Restituisce il testo."""
 
