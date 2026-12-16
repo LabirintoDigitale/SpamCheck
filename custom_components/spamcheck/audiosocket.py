@@ -61,8 +61,8 @@ from .wyoming import SttStream, mp3_stream, tts_stream
 _LOGGER = logging.getLogger(__name__)
 
 MAX_LISTEN_SECONDS = 40  # durata massima dell'ascolto
-PAUSE_SECONDS = 0.4  # pausa che chiude un pezzo di parlato, da trascrivere subito
-MAX_PIECE_SECONDS = 2.0  # durata massima di un pezzo: oltre, si chiude anche senza pausa
+PAUSE_SECONDS = 0.6  # pausa che chiude un pezzo di parlato, da trascrivere subito
+MAX_PIECE_SECONDS = 30.0  # durata massima di un pezzo: oltre, si chiude anche senza pausa
 FRAME_SECONDS = 0.02  # durata di un frame audio ricevuto da Asterisk
 PLAY_TIMEOUT = 300  # limite di sicurezza per la riproduzione di una frase o di un file
 INITIAL_WAIT_SECONDS = 10  # attesa massima del primo suono
