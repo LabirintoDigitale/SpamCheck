@@ -207,28 +207,9 @@ async def _wait_drained(out_queue: asyncio.Queue[bytes], ended: asyncio.Event) -
 async def _say(
     out_queue: asyncio.Queue[bytes], text: str, opts: dict[str, Any], ended: asyncio.Event
 ) -> None:
-    sink, flush = _frame_sink(out_queue)
-    try:
-        produced = await tts_stream(
-            opts.get(OPT_PIPER_HOST, DEFAULT_HOST_HA),
-            int(opts.get(OPT_PIPER_PORT, DEFAULT_PIPER_PORT)),
-            text,
-            opts.get(OPT_PIPER_VOICE, ""),
-            sink,
-        )
-    except BaseException as err:
-        _LOGGER.warning(
-            "SpamCheck: sintesi Piper in streaming terminata con %s: %r",
-            type(err).__name__,
-            err,
-        )
-        raise
-    flush()
-    _LOGGER.warning(
-        "SpamCheck: Piper in streaming ha prodotto %d byte a 8 kHz (%.1f s)",
-        produced,
-        produced / 16000,
-    )
+    frames = await _synthesize(opts, text)
+    while not frames.empty():
+        out_queue.put_nowait(frames.get_nowait())
     await _wait_drained(out_queue, ended)
     _LOGGER.warning("SpamCheck: riproduzione della frase completata")
 
@@ -368,32 +349,43 @@ async def _deliver(
     )
 
 
+# Cache delle frasi già sintetizzate: il testo è fisso, quindi Piper lavora una volta sola
+_PHRASE_CACHE: dict[tuple[str, str, int, str, str], list[bytes]] = {}
+
+
 async def _synthesize(opts: dict[str, Any], text: str) -> asyncio.Queue[bytes]:
-    """Sintetizza una frase con Piper e restituisce i frame da 20 ms pronti per la coda."""
-    frames: asyncio.Queue[bytes] = asyncio.Queue()
-    sink, flush = _frame_sink(frames)
-    try:
-        produced = await tts_stream(
-            opts.get(OPT_PIPER_HOST, DEFAULT_HOST_HA),
-            int(opts.get(OPT_PIPER_PORT, DEFAULT_PIPER_PORT)),
-            text,
-            opts.get(OPT_PIPER_VOICE, ""),
-            sink,
-        )
-    except BaseException as err:
+    """Restituisce una coda con i frame da 20 ms della frase, sintetizzando solo la prima volta."""
+    host = opts.get(OPT_PIPER_HOST, DEFAULT_HOST_HA)
+    port = int(opts.get(OPT_PIPER_PORT, DEFAULT_PIPER_PORT))
+    voice = opts.get(OPT_PIPER_VOICE, "")
+    key = (host, voice, port, text, "")
+    frames_list = _PHRASE_CACHE.get(key)
+    if frames_list is None:
+        frames: asyncio.Queue[bytes] = asyncio.Queue()
+        sink, flush = _frame_sink(frames)
+        try:
+            produced = await tts_stream(host, port, text, voice, sink)
+        except BaseException as err:
+            _LOGGER.warning(
+                "SpamCheck: sintesi Piper della frase terminata con %s: %r",
+                type(err).__name__,
+                err,
+            )
+            raise
+        flush()
+        frames_list = []
+        while not frames.empty():
+            frames_list.append(frames.get_nowait())
+        _PHRASE_CACHE[key] = frames_list
         _LOGGER.warning(
-            "SpamCheck: sintesi Piper della frase 2 terminata con %s: %r",
-            type(err).__name__,
-            err,
+            "SpamCheck: frase sintetizzata e messa in cache: %d byte a 8 kHz (%.1f s)",
+            produced,
+            produced / 16000,
         )
-        raise
-    flush()
-    _LOGGER.warning(
-        "SpamCheck: frase 2 preparata: %d byte a 8 kHz (%.1f s)",
-        produced,
-        produced / 16000,
-    )
-    return frames
+    out: asyncio.Queue[bytes] = asyncio.Queue()
+    for frame in frames_list:
+        out.put_nowait(frame)
+    return out
 
 
 async def _scenario(
