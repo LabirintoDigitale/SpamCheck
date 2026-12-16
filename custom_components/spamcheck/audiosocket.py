@@ -61,6 +61,8 @@ from .wyoming import SttStream, mp3_stream, tts_stream
 _LOGGER = logging.getLogger(__name__)
 
 MAX_LISTEN_SECONDS = 40  # durata massima dell'ascolto
+PAUSE_SECONDS = 0.6  # pausa che chiude un pezzo di parlato, da trascrivere subito
+FRAME_SECONDS = 0.02  # durata di un frame audio ricevuto da Asterisk
 PLAY_TIMEOUT = 300  # limite di sicurezza per la riproduzione di una frase o di un file
 INITIAL_WAIT_SECONDS = 10  # attesa massima del primo suono
 PENDING_TTL = 60  # secondi di validità di una chiamata annunciata dal webhook
@@ -255,60 +257,80 @@ async def _listen(
     opts: dict[str, Any],
     mark: Callable[[str], None],
 ) -> str:
-    """Manda a Whisper l'audio del chiamante mentre parla; restituisce il testo."""
+    """Trascrive il parlato del chiamante a pezzi: a ogni pausa il pezzo va a Whisper.
+
+    Il tempo si conta sull'audio ricevuto e non sull'orologio, così l'attesa di
+    Whisper non fa scattare il silenzio. Restituisce il testo completo.
+    """
     silence_limit = int(opts.get(OPT_SILENCE_SECONDS, DEFAULT_SILENCE_SECONDS))
-    stt = SttStream(
-        opts.get(OPT_WHISPER_HOST, DEFAULT_HOST_HA),
-        int(opts.get(OPT_WHISPER_PORT, DEFAULT_WHISPER_PORT)),
-        opts.get(OPT_WHISPER_LANGUAGE, DEFAULT_WHISPER_LANGUAGE),
-    )
+    whisper_host = opts.get(OPT_WHISPER_HOST, DEFAULT_HOST_HA)
+    whisper_port = int(opts.get(OPT_WHISPER_PORT, DEFAULT_WHISPER_PORT))
+    language = opts.get(OPT_WHISPER_LANGUAGE, DEFAULT_WHISPER_LANGUAGE)
     # Scarta l'audio arrivato durante le frasi: si ascolta solo da adesso in poi
     while not queue.empty():
         queue.get_nowait()
     upsampler = Upsampler2x()
-    await stt.start()
+    parts: list[str] = []
+    stt: SttStream | None = None  # pezzo in corso: aperto solo quando si parla
+    clock = 0.0  # secondi di audio ricevuto
+    last_speech = 0.0
+    heard = False
+
+    async def finish_segment() -> None:
+        nonlocal stt
+        segment, stt = stt, None
+        if segment is None:
+            return
+        _LOGGER.warning(
+            "SpamCheck: pezzo inviato a Whisper: %d blocchi, %d byte",
+            segment.chunks,
+            segment.sent_bytes,
+        )
+        text = (await segment.finish()).strip()
+        if text:
+            parts.append(text)
+
     try:
-        loop = asyncio.get_running_loop()
-        started = last_speech = loop.time()
-        heard = False
-        while loop.time() - started < MAX_LISTEN_SECONDS and not ended.is_set():
+        while clock < MAX_LISTEN_SECONDS and not ended.is_set():
             limit = silence_limit if heard else INITIAL_WAIT_SECONDS
             try:
                 pcm8k = await asyncio.wait_for(queue.get(), 1)
             except asyncio.TimeoutError:
-                if loop.time() - last_speech >= limit:
+                clock += 1.0
+                if clock - last_speech >= limit:
                     break
                 continue
+            clock += FRAME_SECONDS
             samples = struct.unpack(f"<{len(pcm8k) // 2}h", pcm8k[: len(pcm8k) // 2 * 2])
             frame16k = struct.pack(f"<{2 * len(samples)}h", *upsampler.process(list(samples)))
-            await stt.send(frame16k)
             if pcm_rms(frame16k) > SPEECH_RMS:
                 if not heard:
                     mark("primo suono del chiamante")
                 heard = True
-                last_speech = loop.time()
-            elif loop.time() - last_speech >= limit:
+                last_speech = clock
+                if stt is None:
+                    stt = SttStream(whisper_host, whisper_port, language)
+                    await stt.start()
+                await stt.send(frame16k)
+            elif stt is not None:
+                await stt.send(frame16k)  # silenzio dentro il pezzo
+            # Pausa dopo il parlato: il pezzo va a Whisper mentre il chiamante continua
+            if stt is not None and clock - last_speech >= PAUSE_SECONDS:
+                mark("pausa: trascrivo il pezzo")
+                await finish_segment()
+                mark("pezzo trascritto")
+            if clock - last_speech >= (silence_limit if heard else INITIAL_WAIT_SECONDS):
                 break
-        _LOGGER.warning(
-            "SpamCheck: invio a Whisper: %d blocchi, %d byte",
-            stt.chunks,
-            stt.sent_bytes,
-        )
-        mark("ascolto chiuso, attesa Whisper")
-        try:
-            text = await stt.finish()
-        except BaseException as err:
-            _LOGGER.warning(
-                "SpamCheck: attesa risposta Whisper terminata con %s: %r",
-                type(err).__name__,
-                err,
-            )
-            raise
-        _LOGGER.warning("SpamCheck: Whisper ha risposto: %r", text)
+        if stt is not None:
+            mark("ascolto chiuso, attesa Whisper")
+            await finish_segment()
+        text = " ".join(parts)
+        _LOGGER.warning("SpamCheck: Whisper ha risposto (%d pezzi): %r", len(parts), text)
         mark("Whisper ha risposto")
         return text
     finally:
-        await stt.close()
+        if stt is not None:
+            await stt.close()
 
 
 async def _synthesize(opts: dict[str, Any], text: str) -> asyncio.Queue[bytes]:
