@@ -58,7 +58,7 @@ from .wyoming import SttStream, mp3_to_slin8k, pcm_to_slin8k, tts_pcm
 
 _LOGGER = logging.getLogger(__name__)
 
-MAX_LISTEN_SECONDS = 30  # durata massima dell'ascolto
+MAX_LISTEN_SECONDS = 40  # durata massima dell'ascolto
 INITIAL_WAIT_SECONDS = 10  # attesa massima del primo suono
 PENDING_TTL = 60  # secondi di validità di una chiamata annunciata dal webhook
 PENDING_KEY = f"{DOMAIN}_pending"
