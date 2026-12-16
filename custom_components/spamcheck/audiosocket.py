@@ -356,8 +356,25 @@ async def _notify_extensions(
     body = f"SpamCheck: chiamata da {caller or 'sconosciuto'}. Testo: {text or '(nessun testo riconosciuto)'}"
     for tech, resource in targets:
         try:
+            state = await client.endpoint_state(tech, resource)
+            if state is None:
+                _LOGGER.warning(
+                    "SpamCheck: interno %s/%s inesistente in Asterisk (404): nome errato o peer mai registrato, messaggio non inviato",
+                    tech,
+                    resource,
+                )
+                continue
+            if state == "offline":
+                _LOGGER.warning(
+                    "SpamCheck: interno %s/%s offline in Asterisk, messaggio non inviato",
+                    tech,
+                    resource,
+                )
+                continue
             await client.send_message(tech, resource, body)
-            _LOGGER.warning("SpamCheck: messaggio inviato a %s/%s", tech, resource)
+            _LOGGER.warning(
+                "SpamCheck: messaggio inviato a %s/%s (stato %s)", tech, resource, state
+            )
         except Exception as err:  # noqa: BLE001
             _LOGGER.warning(
                 "SpamCheck: messaggio a %s/%s non inviato: %s: %r",

@@ -174,6 +174,17 @@ class AriClient:
     async def answer(self, channel_id: str) -> None:
         await self._post(f"/channels/{channel_id}/answer")
 
+    async def endpoint_state(self, tech: str, resource: str) -> str | None:
+        """Stato di un endpoint in Asterisk ('online', 'offline', 'unknown'); None se non esiste."""
+        async with self._session.get(
+            f"{self._base}/endpoints/{tech}/{resource}", auth=self._auth, timeout=10
+        ) as resp:
+            if resp.status == 404:
+                return None
+            resp.raise_for_status()
+            data = await resp.json()
+            return data.get("state")
+
     async def send_message(self, tech: str, resource: str, body: str) -> None:
         """Invia un SIP MESSAGE a un endpoint (tech 'SIP' o 'PJSIP', resource = interno)."""
         await self._post(f"/endpoints/{tech}/{resource}/sendMessage", body=body)
