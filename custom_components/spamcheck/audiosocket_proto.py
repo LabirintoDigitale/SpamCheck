@@ -32,11 +32,44 @@ async def send_message(writer: asyncio.StreamWriter, kind: int, payload: bytes =
     await writer.drain()
 
 
-async def play_pcm(writer: asyncio.StreamWriter, pcm8k: bytes) -> None:
-    """Invia audio PCM 8 kHz al chiamante a velocità reale (un frame ogni 20 ms)."""
+SILENCE_FRAME = bytes(FRAME_BYTES)
+FRAME_INTERVAL = 0.02  # secondi
+
+
+async def sender(
+    writer: asyncio.StreamWriter,
+    out_queue: asyncio.Queue[bytes],
+    ended: asyncio.Event,
+) -> None:
+    """Invia audio ad Asterisk a intervalli regolari per tutta la chiamata.
+
+    Asterisk chiude la sessione se non riceve dati per 2 secondi: quindi, quando
+    non c'è niente da dire, manda silenzio. Le frasi arrivano dalla coda.
+    """
+    loop = asyncio.get_running_loop()
+    next_time = loop.time()
+    try:
+        while not ended.is_set():
+            try:
+                frame = out_queue.get_nowait()
+            except asyncio.QueueEmpty:
+                frame = SILENCE_FRAME
+            await send_message(writer, KIND_AUDIO, frame)
+            next_time += FRAME_INTERVAL
+            await asyncio.sleep(max(0.0, next_time - loop.time()))
+    except (ConnectionError, OSError):
+        ended.set()
+
+
+async def play_pcm(out_queue: asyncio.Queue[bytes], pcm8k: bytes) -> None:
+    """Mette in coda l'audio da riprodurre (un frame da 20 ms per elemento) e attende la fine."""
+    loop = asyncio.get_running_loop()
     for offset in range(0, len(pcm8k), FRAME_BYTES):
-        await send_message(writer, KIND_AUDIO, pcm8k[offset : offset + FRAME_BYTES])
-        await asyncio.sleep(0.02)
+        out_queue.put_nowait(pcm8k[offset : offset + FRAME_BYTES])
+    # PCM 8 kHz 16 bit: 16000 byte al secondo. Limite di sicurezza se la chiamata cade.
+    deadline = loop.time() + len(pcm8k) / 16000 + 1
+    while not out_queue.empty() and loop.time() < deadline:
+        await asyncio.sleep(FRAME_INTERVAL)
 
 
 async def pump_audio(

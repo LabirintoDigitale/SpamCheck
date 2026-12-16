@@ -22,7 +22,15 @@ from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from .audiosocket_proto import KIND_HANGUP, KIND_UUID, play_pcm, pump_audio, read_message, send_message
+from .audiosocket_proto import (
+    KIND_HANGUP,
+    KIND_UUID,
+    play_pcm,
+    pump_audio,
+    read_message,
+    send_message,
+    sender,
+)
 from .const import (
     DEFAULT_HANGUP_DELAY,
     DEFAULT_HOST_HA,
@@ -104,11 +112,16 @@ async def handle_connection(
         call_id = str(uuid_lib.UUID(bytes=payload))
         caller = _take_call(hass, call_id)
         queue: asyncio.Queue[bytes] = asyncio.Queue()
+        out_queue: asyncio.Queue[bytes] = asyncio.Queue()
         ended = asyncio.Event()
         pump = asyncio.create_task(pump_audio(reader, queue, ended))
+        # Invio continuo ad Asterisk (silenzio o frasi), altrimenti chiude dopo 2 secondi
+        send_task = asyncio.create_task(sender(writer, out_queue, ended))
         try:
-            await _scenario(hass, entry, writer, queue, ended, call_id, caller)
+            await _scenario(hass, entry, out_queue, queue, ended, call_id, caller)
         finally:
+            ended.set()
+            send_task.cancel()
             pump.cancel()
             try:
                 await send_message(writer, KIND_HANGUP)
@@ -129,14 +142,14 @@ def _text(opts: dict[str, Any], key: str) -> str:
     return (opts.get(key, "") or "").strip()
 
 
-async def _say(writer: asyncio.StreamWriter, text: str, opts: dict[str, Any]) -> None:
+async def _say(out_queue: asyncio.Queue[bytes], text: str, opts: dict[str, Any]) -> None:
     pcm, rate = await tts_pcm(
         opts.get(OPT_PIPER_HOST, DEFAULT_HOST_HA),
         int(opts.get(OPT_PIPER_PORT, DEFAULT_PIPER_PORT)),
         text,
         opts.get(OPT_PIPER_VOICE, ""),
     )
-    await play_pcm(writer, await pcm_to_slin8k(pcm, rate))
+    await play_pcm(out_queue, await pcm_to_slin8k(pcm, rate))
 
 
 def _mp3_path(opts: dict[str, Any]) -> str:
@@ -194,7 +207,7 @@ async def _listen(
 async def _scenario(
     hass: HomeAssistant,
     entry: ConfigEntry,
-    writer: asyncio.StreamWriter,
+    out_queue: asyncio.Queue[bytes],
     queue: asyncio.Queue[bytes],
     ended: asyncio.Event,
     call_id: str,
@@ -204,7 +217,7 @@ async def _scenario(
 
     phrase_1 = _text(opts, OPT_PHRASE_1)
     if phrase_1:
-        await _say(writer, phrase_1, opts)
+        await _say(out_queue, phrase_1, opts)
 
     text = await _listen(queue, ended, opts)
     _LOGGER.warning("SpamCheck: trascrizione su %s: %s", call_id, text)
@@ -218,10 +231,10 @@ async def _scenario(
 
     phrase_2 = _text(opts, OPT_PHRASE_2)
     if phrase_2 and not ended.is_set():
-        await _say(writer, phrase_2, opts)
+        await _say(out_queue, phrase_2, opts)
 
     path = _mp3_path(opts)
     if path and not ended.is_set():
-        await play_pcm(writer, await mp3_to_slin8k(path))
+        await play_pcm(out_queue, await mp3_to_slin8k(path))
 
     await asyncio.sleep(int(opts.get(OPT_HANGUP_DELAY, DEFAULT_HANGUP_DELAY)))
