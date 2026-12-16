@@ -150,13 +150,29 @@ def _text(opts: dict[str, Any], key: str) -> str:
 
 
 async def _say(out_queue: asyncio.Queue[bytes], text: str, opts: dict[str, Any]) -> None:
-    pcm, rate = await tts_pcm(
-        opts.get(OPT_PIPER_HOST, DEFAULT_HOST_HA),
-        int(opts.get(OPT_PIPER_PORT, DEFAULT_PIPER_PORT)),
-        text,
-        opts.get(OPT_PIPER_VOICE, ""),
+    try:
+        pcm, rate = await tts_pcm(
+            opts.get(OPT_PIPER_HOST, DEFAULT_HOST_HA),
+            int(opts.get(OPT_PIPER_PORT, DEFAULT_PIPER_PORT)),
+            text,
+            opts.get(OPT_PIPER_VOICE, ""),
+        )
+    except BaseException as err:
+        _LOGGER.warning(
+            "SpamCheck: sintesi Piper terminata con %s: %r",
+            type(err).__name__,
+            err,
+        )
+        raise
+    slin = await pcm_to_slin8k(pcm, rate)
+    _LOGGER.warning(
+        "SpamCheck: Piper ha prodotto %d byte a %d Hz, riproduco %.1f s",
+        len(pcm),
+        rate,
+        len(slin) / 16000,
     )
-    await play_pcm(out_queue, await pcm_to_slin8k(pcm, rate))
+    await play_pcm(out_queue, slin)
+    _LOGGER.warning("SpamCheck: riproduzione della frase completata")
 
 
 def _mp3_path(opts: dict[str, Any]) -> str:
