@@ -19,6 +19,7 @@ from .const import (
     CONF_PORT,
     CONF_USE_SSL,
     CONF_USERNAME,
+    DEFAULT_AMI_USER,
     DEFAULT_APP_NAME,
     DEFAULT_HANGUP_DELAY,
     DEFAULT_HOST_HA,
@@ -28,6 +29,8 @@ from .const import (
     DEFAULT_WHISPER_LANGUAGE,
     DEFAULT_WHISPER_PORT,
     DOMAIN,
+    OPT_AMI_SECRET,
+    OPT_AMI_USER,
     OPT_AUTO_ANSWER,
     OPT_HANGUP_DELAY,
     OPT_MP3_MEDIA,
@@ -100,6 +103,12 @@ def _options_schema(options: dict[str, Any], voices: list[str]) -> vol.Schema:
                 OPT_NOTIFY_EXTENSIONS,
                 description={"suggested_value": d(OPT_NOTIFY_EXTENSIONS, "")},
             ): selector.TextSelector(),
+            vol.Optional(
+                OPT_AMI_USER, description={"suggested_value": d(OPT_AMI_USER, DEFAULT_AMI_USER)}
+            ): selector.TextSelector(),
+            vol.Optional(
+                OPT_AMI_SECRET, description={"suggested_value": d(OPT_AMI_SECRET, "")}
+            ): selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)),
         }
     )
 

@@ -33,7 +33,13 @@ from .audiosocket_proto import (
     send_message,
     sender,
 )
+from .ami_client import AmiError, ami_target, send_message_via_dialplan
 from .const import (
+    CONF_HOST,
+    DEFAULT_AMI_PORT,
+    DEFAULT_AMI_USER,
+    OPT_AMI_SECRET,
+    OPT_AMI_USER,
     DEFAULT_HANGUP_DELAY,
     DEFAULT_HOST_HA,
     DEFAULT_PIPER_PORT,
@@ -345,43 +351,26 @@ def _parse_extensions(raw: str | None) -> list[tuple[str, str]]:
 async def _notify_extensions(
     hass: HomeAssistant, entry: ConfigEntry, call_id: str, caller: str, text: str
 ) -> None:
-    """Invia il testo della chiamata come SIP MESSAGE agli interni configurati."""
+    """Invia il testo della chiamata come SIP MESSAGE agli interni configurati, via AMI."""
     targets = _parse_extensions(entry.options.get(OPT_NOTIFY_EXTENSIONS, ""))
     if not targets:
         return
-    client = hass.data.get(DOMAIN, {}).get(entry.entry_id)
-    if client is None:
-        _LOGGER.warning("SpamCheck: client ARI non disponibile, messaggi non inviati")
+    secret = entry.options.get(OPT_AMI_SECRET, "")
+    if not secret:
+        _LOGGER.warning("SpamCheck: password AMI non impostata, messaggi interni non inviati")
+        _mark(call_id, "messaggi interni non inviati: AMI non configurato")
         return
+    user = entry.options.get(OPT_AMI_USER) or DEFAULT_AMI_USER
+    host = entry.data.get(CONF_HOST, "")
     body = f"SpamCheck: chiamata da {caller or 'sconosciuto'}. Testo: {text or '(nessun testo riconosciuto)'}"
     for tech, resource in targets:
+        target = ami_target(tech, resource)
         try:
-            state = await client.endpoint_state(tech, resource)
-            if state is None:
-                _LOGGER.warning(
-                    "SpamCheck: interno %s/%s inesistente in Asterisk (404): nome errato o peer mai registrato, messaggio non inviato",
-                    tech,
-                    resource,
-                )
-                continue
-            if state == "offline":
-                _LOGGER.warning(
-                    "SpamCheck: interno %s/%s offline in Asterisk, messaggio non inviato",
-                    tech,
-                    resource,
-                )
-                continue
-            await client.send_message(tech, resource, body)
+            await send_message_via_dialplan(host, DEFAULT_AMI_PORT, user, secret, target, body)
+            _LOGGER.warning("SpamCheck: messaggio avviato verso %s (via AMI)", target)
+        except (AmiError, OSError, asyncio.TimeoutError) as err:
             _LOGGER.warning(
-                "SpamCheck: messaggio inviato a %s/%s (stato %s)", tech, resource, state
-            )
-        except Exception as err:  # noqa: BLE001
-            _LOGGER.warning(
-                "SpamCheck: messaggio a %s/%s non inviato: %s: %r",
-                tech,
-                resource,
-                type(err).__name__,
-                err,
+                "SpamCheck: messaggio a %s non inviato: %s: %r", target, type(err).__name__, err
             )
     _mark(call_id, "messaggi interni inviati")
 

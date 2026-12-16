@@ -31,6 +31,11 @@ OPT_HANGUP_DELAY = "hangup_delay"
 # Interni (separati da virgola) che ricevono un SIP MESSAGE con il testo della chiamata.
 # Formato per ogni voce: "411" (chan_sip) oppure "PJSIP/9901" per gli endpoint PJSIP.
 OPT_NOTIFY_EXTENSIONS = "notify_extensions"
+# Utente AMI dedicato ai messaggi (permesso solo write = originate su Asterisk)
+OPT_AMI_USER = "ami_user"
+OPT_AMI_SECRET = "ami_secret"
+DEFAULT_AMI_USER = "spamcheck-ami"
+DEFAULT_AMI_PORT = 5038
 
 DEFAULT_HOST_HA = "192.168.1.6"  # IP di Home Assistant, dove girano Piper e Whisper
 DEFAULT_PIPER_PORT = 10200
