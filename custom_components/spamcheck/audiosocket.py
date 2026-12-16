@@ -128,6 +128,7 @@ async def handle_connection(
             except (ConnectionError, OSError):
                 pass
     except asyncio.CancelledError:
+        _LOGGER.warning("SpamCheck: chiamata %s annullata", call_id)
         raise
     except Exception as err:  # noqa: BLE001
         _LOGGER.warning(
@@ -210,7 +211,17 @@ async def _listen(
             stt.chunks,
             stt.sent_bytes,
         )
-        return await stt.finish()
+        try:
+            text = await stt.finish()
+        except BaseException as err:
+            _LOGGER.warning(
+                "SpamCheck: attesa risposta Whisper terminata con %s: %r",
+                type(err).__name__,
+                err,
+            )
+            raise
+        _LOGGER.warning("SpamCheck: Whisper ha risposto: %r", text)
+        return text
     finally:
         await stt.close()
 
