@@ -75,6 +75,8 @@ PLAY_TIMEOUT = 300  # limite di sicurezza per la riproduzione di una frase o di 
 INITIAL_WAIT_SECONDS = 10  # attesa massima del primo suono
 PENDING_TTL = 60  # secondi di validità di una chiamata annunciata dal webhook
 PENDING_KEY = f"{DOMAIN}_pending"
+# Destinatario della trascrizione per chiamata (indicato da chi ha mandato SPAM:NUMERO)
+DEST_KEY = "dest_by_call"
 _CALL_START: dict[str, float] = {}
 _DEBUG_PATH: str | None = None  # file di debug in /config, scritto a ogni passo
 
@@ -116,8 +118,12 @@ async def webhook_call(hass: HomeAssistant, webhook_id: str, request: web.Reques
     data = await request.post()
     call_id = str(data.get("uuid", "")).strip()
     caller = str(data.get("caller", "")).strip()
+    dest = str(data.get("dest", "")).strip()
     if call_id:
         remember_call(hass, call_id, caller)
+        if dest:
+            # Destinatario della trascrizione, indicato da chi ha mandato SPAM:NUMERO
+            hass.data.setdefault(DOMAIN, {}).setdefault(DEST_KEY, {})[call_id] = dest
     return web.Response(text="ok")
 
 
@@ -383,7 +389,8 @@ async def _notify_extensions(
     kind: str = "chiamata",
 ) -> None:
     """Invia il testo della chiamata come SIP MESSAGE agli interni configurati, via AMI."""
-    targets = _parse_extensions(entry.options.get(OPT_NOTIFY_EXTENSIONS, ""))
+    dest = hass.data.get(DOMAIN, {}).get(DEST_KEY, {}).pop(call_id, "")
+    targets = _parse_extensions(dest or entry.options.get(OPT_NOTIFY_EXTENSIONS, ""))
     if not targets:
         return
     secret = entry.options.get(OPT_AMI_SECRET, "")
