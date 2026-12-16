@@ -32,6 +32,7 @@ from .const import (
     OPT_HANGUP_DELAY,
     OPT_MP3_MEDIA,
     OPT_MP3_PATH,
+    OPT_NOTIFY_EXTENSIONS,
     OPT_PHRASE_1,
     OPT_PHRASE_2,
     OPT_PIPER_HOST,
@@ -93,6 +94,10 @@ def _options_schema(options: dict[str, Any], voices: list[str]) -> vol.Schema:
             vol.Optional(
                 OPT_HANGUP_DELAY, default=d(OPT_HANGUP_DELAY, DEFAULT_HANGUP_DELAY)
             ): vol.All(int, vol.Range(min=0, max=55)),
+            vol.Optional(
+                OPT_NOTIFY_EXTENSIONS,
+                description={"suggested_value": d(OPT_NOTIFY_EXTENSIONS, "")},
+            ): selector.TextSelector(),
         }
     )
 

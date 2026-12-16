@@ -28,6 +28,9 @@ OPT_SILENCE_SECONDS = "silence_seconds"
 OPT_MP3_PATH = "mp3_path"
 OPT_MP3_MEDIA = "mp3_media"
 OPT_HANGUP_DELAY = "hangup_delay"
+# Interni (separati da virgola) che ricevono un SIP MESSAGE con il testo della chiamata.
+# Formato per ogni voce: "411" (chan_sip) oppure "PJSIP/9901" per gli endpoint PJSIP.
+OPT_NOTIFY_EXTENSIONS = "notify_extensions"
 
 DEFAULT_HOST_HA = "192.168.1.6"  # IP di Home Assistant, dove girano Piper e Whisper
 DEFAULT_PIPER_PORT = 10200

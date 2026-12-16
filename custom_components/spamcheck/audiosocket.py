@@ -44,6 +44,7 @@ from .const import (
     EVENT_TRANSCRIPT,
     OPT_HANGUP_DELAY,
     OPT_MP3_MEDIA,
+    OPT_NOTIFY_EXTENSIONS,
     OPT_MP3_PATH,
     OPT_PHRASE_1,
     OPT_PHRASE_2,
@@ -326,8 +327,54 @@ async def _listen(
             await stt.close()
 
 
+def _parse_extensions(raw: str | None) -> list[tuple[str, str]]:
+    """Converte "411, PJSIP/9901" in [("SIP", "411"), ("PJSIP", "9901")]."""
+    result: list[tuple[str, str]] = []
+    for item in (raw or "").replace(";", ",").split(","):
+        item = item.strip()
+        if not item:
+            continue
+        if "/" in item:
+            tech, resource = item.split("/", 1)
+            result.append((tech.strip().upper(), resource.strip()))
+        else:
+            result.append(("SIP", item))
+    return result
+
+
+async def _notify_extensions(
+    hass: HomeAssistant, entry: ConfigEntry, call_id: str, caller: str, text: str
+) -> None:
+    """Invia il testo della chiamata come SIP MESSAGE agli interni configurati."""
+    targets = _parse_extensions(entry.options.get(OPT_NOTIFY_EXTENSIONS, ""))
+    if not targets:
+        return
+    client = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+    if client is None:
+        _LOGGER.warning("SpamCheck: client ARI non disponibile, messaggi non inviati")
+        return
+    body = f"SpamCheck: chiamata da {caller or 'sconosciuto'}. Testo: {text or '(nessun testo riconosciuto)'}"
+    for tech, resource in targets:
+        try:
+            await client.send_message(tech, resource, body)
+            _LOGGER.warning("SpamCheck: messaggio inviato a %s/%s", tech, resource)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning(
+                "SpamCheck: messaggio a %s/%s non inviato: %s: %r",
+                tech,
+                resource,
+                type(err).__name__,
+                err,
+            )
+    _mark(call_id, "messaggi interni inviati")
+
+
 async def _deliver(
-    hass: HomeAssistant, call_id: str, caller: str, pieces: list[asyncio.Task[str]]
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    call_id: str,
+    caller: str,
+    pieces: list[asyncio.Task[str]],
 ) -> None:
     """Aspetta le trascrizioni dei pezzi e pubblica il testo completo."""
     texts: list[str] = []
@@ -347,6 +394,7 @@ async def _deliver(
         title="SpamCheck: messaggio ricevuto",
         notification_id=f"spamcheck_{call_id}",
     )
+    await _notify_extensions(hass, entry, call_id, caller, text)
 
 
 # Cache delle frasi già sintetizzate: il testo è fisso, quindi Piper lavora una volta sola
@@ -429,7 +477,7 @@ async def _scenario(
 
     # La trascrizione va avanti in background mentre si sentono la musica e il riaggancio
     hass.async_create_background_task(
-        _deliver(hass, call_id, caller, pieces), f"spamcheck_deliver_{call_id}"
+        _deliver(hass, entry, call_id, caller, pieces), f"spamcheck_deliver_{call_id}"
     )
 
     path = _mp3_path(opts)

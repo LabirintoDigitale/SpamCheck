@@ -174,6 +174,10 @@ class AriClient:
     async def answer(self, channel_id: str) -> None:
         await self._post(f"/channels/{channel_id}/answer")
 
+    async def send_message(self, tech: str, resource: str, body: str) -> None:
+        """Invia un SIP MESSAGE a un endpoint (tech 'SIP' o 'PJSIP', resource = interno)."""
+        await self._post(f"/endpoints/{tech}/{resource}/sendMessage", body=body)
+
     async def play(self, channel_id: str, media: str) -> None:
         await self._post(f"/channels/{channel_id}/play", media=media)
 
