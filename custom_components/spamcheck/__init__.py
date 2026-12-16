@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import logging
 from typing import Any
 
 import voluptuous as vol
@@ -74,9 +76,46 @@ def _first_client(hass: HomeAssistant) -> AriClient:
     return clients[0]
 
 
+SETTINGS_FILE = "spamcheck_settings.json"
+_LOGGER = logging.getLogger(__name__)
+
+
+def _read_settings(path: str) -> dict[str, Any] | None:
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _write_settings(path: str, options: dict[str, Any]) -> None:
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(options, f, ensure_ascii=False, indent=2)
+
+
+async def _on_options_changed(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Salva le opzioni in /config, così sopravvivono alla reinstallazione."""
+    path = hass.config.path(SETTINGS_FILE)
+    await hass.async_add_executor_job(_write_settings, path, dict(entry.options))
+
+
+async def _restore_options(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Ripristina le opzioni dal file di backup se l'integrazione è stata reinstallata."""
+    path = hass.config.path(SETTINGS_FILE)
+    saved = await hass.async_add_executor_job(_read_settings, path)
+    if saved and not entry.options:
+        hass.config_entries.async_update_entry(entry, options=saved)
+        _LOGGER.warning("SpamCheck: opzioni ripristinate dal file %s", path)
+    elif entry.options:
+        await hass.async_add_executor_job(_write_settings, path, dict(entry.options))
+    entry.async_on_unload(entry.add_update_listener(_on_options_changed))
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Avvia il client ARI per questa configurazione."""
     register_audio_view(hass)
+    await _restore_options(hass, entry)
 
     async def _on_call(payload: dict[str, Any]) -> None:
         hass.bus.async_fire(EVENT_CALL, payload)
