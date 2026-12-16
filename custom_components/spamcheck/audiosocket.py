@@ -282,6 +282,8 @@ async def _listen(
     last_speech = 0.0
     piece_start = 0.0  # inizio del pezzo in corso
     heard = False
+    window_peak = 0.0  # livello massimo nell'ultimo intervallo di 2 s (solo per il log)
+    window_start = 0.0
 
     async def send_piece(segment: SttStream, number: int) -> str:
         mark(f"pezzo {number} inviato a Whisper ({segment.chunks} blocchi)")
@@ -302,7 +304,13 @@ async def _listen(
             clock += FRAME_SECONDS
             samples = struct.unpack(f"<{len(pcm8k) // 2}h", pcm8k[: len(pcm8k) // 2 * 2])
             frame16k = struct.pack(f"<{2 * len(samples)}h", *upsampler.process(list(samples)))
-            if pcm_rms(frame16k) > SPEECH_RMS:
+            level = pcm_rms(frame16k)
+            window_peak = max(window_peak, level)
+            if clock - window_start >= 2.0:
+                mark(f"livello audio: picco {window_peak:.0f} in 2 s (soglia voce {SPEECH_RMS})")
+                window_peak = 0.0
+                window_start = clock
+            if level > SPEECH_RMS:
                 if not heard:
                     mark("primo suono del chiamante")
                 heard = True
