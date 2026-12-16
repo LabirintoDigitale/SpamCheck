@@ -87,7 +87,9 @@ def _options_schema(options: dict[str, Any], voices: list[str]) -> vol.Schema:
             vol.Optional(
                 OPT_SILENCE_SECONDS, default=d(OPT_SILENCE_SECONDS, DEFAULT_SILENCE_SECONDS)
             ): vol.All(int, vol.Range(min=1, max=30)),
-            vol.Optional(OPT_MP3_MEDIA): selector.MediaSelector(
+            vol.Optional(
+                OPT_MP3_MEDIA, description={"suggested_value": d(OPT_MP3_MEDIA, None)}
+            ): selector.MediaSelector(
                 selector.MediaSelectorConfig(accept=["audio/*"])
             ),
             vol.Optional(OPT_MP3_PATH, description={"suggested_value": d(OPT_MP3_PATH, "")}): selector.TextSelector(),
@@ -157,7 +159,10 @@ class SpamCheckOptionsFlow(config_entries.OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
         if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
+            # Il form non rimanda i campi vuoti: le opzioni esistenti vanno conservate
+            # (per esempio il file musicale scelto dai Media), altrimenti si perdono a ogni salvataggio.
+            merged = {**self.config_entry.options, **user_input}
+            return self.async_create_entry(title="", data=merged)
         options = self.config_entry.options
         voices: list[str] = []
         try:
