@@ -33,7 +33,7 @@ DEFAULT_HOST_HA = "192.168.1.6"  # IP di Home Assistant, dove girano Piper e Whi
 DEFAULT_PIPER_PORT = 10200
 DEFAULT_WHISPER_PORT = 10330
 DEFAULT_WHISPER_LANGUAGE = "it"
-DEFAULT_SILENCE_SECONDS = 3
+DEFAULT_SILENCE_SECONDS = 2
 DEFAULT_HANGUP_DELAY = 5
 
 # AudioSocket: porta TCP su cui Asterisk manda l'audio delle chiamate

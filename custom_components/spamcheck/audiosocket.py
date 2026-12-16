@@ -14,6 +14,7 @@ import logging
 import struct
 import time
 import uuid as uuid_lib
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import unquote
 
@@ -64,6 +65,13 @@ PLAY_TIMEOUT = 300  # limite di sicurezza per la riproduzione di una frase o di 
 INITIAL_WAIT_SECONDS = 10  # attesa massima del primo suono
 PENDING_TTL = 60  # secondi di validità di una chiamata annunciata dal webhook
 PENDING_KEY = f"{DOMAIN}_pending"
+_CALL_START: dict[str, float] = {}
+
+
+def _mark(call_id: str, label: str) -> None:
+    """Registra un passo della chiamata con il tempo trascorso dall'inizio."""
+    start = _CALL_START.setdefault(call_id, time.monotonic())
+    _LOGGER.warning("SpamCheck: [%s +%.2f s] %s", call_id[:8], time.monotonic() - start, label)
 LOCAL_MEDIA_PREFIX = "media-source://media_source/local/"
 HA_MEDIA_DIR = "/media/"
 
@@ -112,6 +120,7 @@ async def handle_connection(
             _LOGGER.warning("SpamCheck: primo messaggio AudioSocket non valido")
             return
         call_id = str(uuid_lib.UUID(bytes=payload))
+        _mark(call_id, "chiamata iniziata")
         caller = _take_call(hass, call_id)
         queue: asyncio.Queue[bytes] = asyncio.Queue()
         out_queue: asyncio.Queue[bytes] = asyncio.Queue()
@@ -141,6 +150,7 @@ async def handle_connection(
             exc_info=True,
         )
     finally:
+        _CALL_START.pop(call_id, None)
         writer.close()
 
 
@@ -240,7 +250,10 @@ def _mp3_path(opts: dict[str, Any]) -> str:
 
 
 async def _listen(
-    queue: asyncio.Queue[bytes], ended: asyncio.Event, opts: dict[str, Any]
+    queue: asyncio.Queue[bytes],
+    ended: asyncio.Event,
+    opts: dict[str, Any],
+    mark: Callable[[str], None],
 ) -> str:
     """Manda a Whisper l'audio del chiamante mentre parla; restituisce il testo."""
     silence_limit = int(opts.get(OPT_SILENCE_SECONDS, DEFAULT_SILENCE_SECONDS))
@@ -270,6 +283,8 @@ async def _listen(
             frame16k = struct.pack(f"<{2 * len(samples)}h", *upsampler.process(list(samples)))
             await stt.send(frame16k)
             if pcm_rms(frame16k) > SPEECH_RMS:
+                if not heard:
+                    mark("primo suono del chiamante")
                 heard = True
                 last_speech = loop.time()
             elif loop.time() - last_speech >= limit:
@@ -279,6 +294,7 @@ async def _listen(
             stt.chunks,
             stt.sent_bytes,
         )
+        mark("ascolto chiuso, attesa Whisper")
         try:
             text = await stt.finish()
         except BaseException as err:
@@ -289,6 +305,7 @@ async def _listen(
             )
             raise
         _LOGGER.warning("SpamCheck: Whisper ha risposto: %r", text)
+        mark("Whisper ha risposto")
         return text
     finally:
         await stt.close()
@@ -333,15 +350,22 @@ async def _scenario(
 ) -> None:
     opts = entry.options
 
+    def mark(label: str) -> None:
+        _mark(call_id, label)
+
     phrase_1 = _text(opts, OPT_PHRASE_1)
     if phrase_1:
+        mark("frase 1 inizio")
         await _say(out_queue, phrase_1, opts)
+        mark("frase 1 fine")
 
     # La seconda frase si prepara mentre si ascolta, così parte subito dopo la trascrizione
     phrase_2 = _text(opts, OPT_PHRASE_2)
     prepared = asyncio.create_task(_synthesize(opts, phrase_2)) if phrase_2 else None
     try:
-        text = await _listen(queue, ended, opts)
+        mark("ascolto inizio")
+        text = await _listen(queue, ended, opts, mark)
+        mark("trascrizione pronta")
         _LOGGER.warning("SpamCheck: trascrizione su %s: %s", call_id, text)
         hass.bus.async_fire(EVENT_TRANSCRIPT, {"channel_id": call_id, "text": text})
         persistent_notification.async_create(
@@ -353,9 +377,12 @@ async def _scenario(
 
         if prepared is not None and not ended.is_set():
             frames = await prepared
+            mark("frase 2 pronta")
             while not frames.empty():
                 out_queue.put_nowait(frames.get_nowait())
+            mark("frase 2 inizio")
             await _wait_drained(out_queue)
+            mark("frase 2 fine")
             _LOGGER.warning("SpamCheck: riproduzione della frase 2 completata")
     finally:
         if prepared is not None and not prepared.done():
@@ -363,6 +390,10 @@ async def _scenario(
 
     path = _mp3_path(opts)
     if path and not ended.is_set():
+        mark("file audio inizio")
         await _play_file(out_queue, path)
+        mark("file audio fine")
 
-    await asyncio.sleep(int(opts.get(OPT_HANGUP_DELAY, DEFAULT_HANGUP_DELAY)))
+    hangup_delay = int(opts.get(OPT_HANGUP_DELAY, DEFAULT_HANGUP_DELAY))
+    mark(f"riaggancio previsto tra {hangup_delay} s")
+    await asyncio.sleep(hangup_delay)
