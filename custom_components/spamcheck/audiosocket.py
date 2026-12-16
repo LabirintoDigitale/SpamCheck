@@ -205,6 +205,11 @@ async def _listen(
                 last_speech = loop.time()
             elif loop.time() - last_speech >= limit:
                 break
+        _LOGGER.warning(
+            "SpamCheck: invio a Whisper: %d blocchi, %d byte",
+            stt.chunks,
+            stt.sent_bytes,
+        )
         return await stt.finish()
     finally:
         await stt.close()

@@ -116,6 +116,8 @@ class SttStream:
         self._language = language
         self._reader: asyncio.StreamReader | None = None
         self._writer: asyncio.StreamWriter | None = None
+        self.chunks = 0
+        self.sent_bytes = 0
 
     async def start(self) -> None:
         self._reader, self._writer = await asyncio.open_connection(self._host, self._port)
@@ -126,6 +128,8 @@ class SttStream:
         if self._writer is None:
             raise RuntimeError("stream STT non avviato")
         await _write_event(self._writer, "audio-chunk", AUDIO_FMT_16K, pcm16k)
+        self.chunks += 1
+        self.sent_bytes += len(pcm16k)
 
     async def finish(self) -> str:
         """Chiude l'audio e restituisce la trascrizione."""
