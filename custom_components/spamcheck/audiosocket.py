@@ -294,6 +294,34 @@ async def _listen(
         await stt.close()
 
 
+async def _synthesize(opts: dict[str, Any], text: str) -> asyncio.Queue[bytes]:
+    """Sintetizza una frase con Piper e restituisce i frame da 20 ms pronti per la coda."""
+    frames: asyncio.Queue[bytes] = asyncio.Queue()
+    sink, flush = _frame_sink(frames)
+    try:
+        produced = await tts_stream(
+            opts.get(OPT_PIPER_HOST, DEFAULT_HOST_HA),
+            int(opts.get(OPT_PIPER_PORT, DEFAULT_PIPER_PORT)),
+            text,
+            opts.get(OPT_PIPER_VOICE, ""),
+            sink,
+        )
+    except BaseException as err:
+        _LOGGER.warning(
+            "SpamCheck: sintesi Piper della frase 2 terminata con %s: %r",
+            type(err).__name__,
+            err,
+        )
+        raise
+    flush()
+    _LOGGER.warning(
+        "SpamCheck: frase 2 preparata: %d byte a 8 kHz (%.1f s)",
+        produced,
+        produced / 16000,
+    )
+    return frames
+
+
 async def _scenario(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -309,19 +337,29 @@ async def _scenario(
     if phrase_1:
         await _say(out_queue, phrase_1, opts)
 
-    text = await _listen(queue, ended, opts)
-    _LOGGER.warning("SpamCheck: trascrizione su %s: %s", call_id, text)
-    hass.bus.async_fire(EVENT_TRANSCRIPT, {"channel_id": call_id, "text": text})
-    persistent_notification.async_create(
-        hass,
-        f"Chiamante: {caller or 'sconosciuto'}\n\nTesto: \"{text or '(nessun testo riconosciuto)'}\"",
-        title="SpamCheck: messaggio ricevuto",
-        notification_id=f"spamcheck_{call_id}",
-    )
-
+    # La seconda frase si prepara mentre si ascolta, così parte subito dopo la trascrizione
     phrase_2 = _text(opts, OPT_PHRASE_2)
-    if phrase_2 and not ended.is_set():
-        await _say(out_queue, phrase_2, opts)
+    prepared = asyncio.create_task(_synthesize(opts, phrase_2)) if phrase_2 else None
+    try:
+        text = await _listen(queue, ended, opts)
+        _LOGGER.warning("SpamCheck: trascrizione su %s: %s", call_id, text)
+        hass.bus.async_fire(EVENT_TRANSCRIPT, {"channel_id": call_id, "text": text})
+        persistent_notification.async_create(
+            hass,
+            f"Chiamante: {caller or 'sconosciuto'}\n\nTesto: \"{text or '(nessun testo riconosciuto)'}\"",
+            title="SpamCheck: messaggio ricevuto",
+            notification_id=f"spamcheck_{call_id}",
+        )
+
+        if prepared is not None and not ended.is_set():
+            frames = await prepared
+            while not frames.empty():
+                out_queue.put_nowait(frames.get_nowait())
+            await _wait_drained(out_queue)
+            _LOGGER.warning("SpamCheck: riproduzione della frase 2 completata")
+    finally:
+        if prepared is not None and not prepared.done():
+            prepared.cancel()
 
     path = _mp3_path(opts)
     if path and not ended.is_set():
