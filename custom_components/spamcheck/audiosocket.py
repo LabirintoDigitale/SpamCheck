@@ -273,11 +273,12 @@ async def _listen(
     ended: asyncio.Event,
     opts: dict[str, Any],
     mark: Callable[[str], None],
-) -> str:
-    """Trascrive il parlato del chiamante a pezzi: a ogni pausa il pezzo va a Whisper.
+) -> list[asyncio.Task[str]]:
+    """Ascolta il chiamante e manda a Whisper i pezzi di parlato, uno per pausa.
 
-    Il tempo si conta sull'audio ricevuto e non sull'orologio, così l'attesa di
-    Whisper non fa scattare il silenzio. Restituisce il testo completo.
+    Non aspetta le trascrizioni: restituisce i task in ordine, così lo scenario
+    può far partire la frase 2 e la musica mentre Whisper lavora.
+    Il tempo si conta sull'audio ricevuto e non sull'orologio.
     """
     silence_limit = int(opts.get(OPT_SILENCE_SECONDS, DEFAULT_SILENCE_SECONDS))
     whisper_host = opts.get(OPT_WHISPER_HOST, DEFAULT_HOST_HA)
@@ -287,26 +288,20 @@ async def _listen(
     while not queue.empty():
         queue.get_nowait()
     upsampler = Upsampler2x()
-    parts: list[str] = []
+    tasks: list[asyncio.Task[str]] = []
     stt: SttStream | None = None  # pezzo in corso: aperto solo quando si parla
     clock = 0.0  # secondi di audio ricevuto
     last_speech = 0.0
     piece_start = 0.0  # inizio del pezzo in corso
     heard = False
 
-    async def finish_segment() -> None:
-        nonlocal stt
-        segment, stt = stt, None
-        if segment is None:
-            return
+    async def send_piece(segment: SttStream) -> str:
         _LOGGER.warning(
             "SpamCheck: pezzo inviato a Whisper: %d blocchi, %d byte",
             segment.chunks,
             segment.sent_bytes,
         )
-        text = (await segment.finish()).strip()
-        if text:
-            parts.append(text)
+        return (await segment.finish()).strip()
 
     try:
         while clock < MAX_LISTEN_SECONDS and not ended.is_set():
@@ -333,25 +328,46 @@ async def _listen(
                 await stt.send(frame16k)
             elif stt is not None:
                 await stt.send(frame16k)  # silenzio dentro il pezzo
-            # Pausa dopo il parlato: il pezzo va a Whisper mentre il chiamante continua
+            # Pausa dopo il parlato: il pezzo parte verso Whisper in background
             if stt is not None and (
                 clock - last_speech >= PAUSE_SECONDS or clock - piece_start >= MAX_PIECE_SECONDS
             ):
-                mark("pausa: trascrivo il pezzo")
-                await finish_segment()
-                mark("pezzo trascritto")
+                mark("pausa: invio il pezzo a Whisper")
+                segment, stt = stt, None
+                tasks.append(asyncio.create_task(send_piece(segment)))
             if clock - last_speech >= (silence_limit if heard else INITIAL_WAIT_SECONDS):
                 break
         if stt is not None:
-            mark("ascolto chiuso, attesa Whisper")
-            await finish_segment()
-        text = " ".join(parts)
-        _LOGGER.warning("SpamCheck: Whisper ha risposto (%d pezzi): %r", len(parts), text)
-        mark("Whisper ha risposto")
-        return text
+            mark("ascolto chiuso, invio l'ultimo pezzo")
+            segment, stt = stt, None
+            tasks.append(asyncio.create_task(send_piece(segment)))
+        return tasks
     finally:
         if stt is not None:
             await stt.close()
+
+
+async def _deliver(
+    hass: HomeAssistant, call_id: str, caller: str, pieces: list[asyncio.Task[str]]
+) -> None:
+    """Aspetta le trascrizioni dei pezzi e pubblica il testo completo."""
+    texts: list[str] = []
+    for task in pieces:
+        try:
+            texts.append(await task)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("SpamCheck: pezzo non trascritto: %s: %r", type(err).__name__, err)
+    text = " ".join(t for t in texts if t)
+    _LOGGER.warning("SpamCheck: Whisper ha risposto (%d pezzi): %r", len(pieces), text)
+    _mark(call_id, "trascrizione pronta")
+    _LOGGER.warning("SpamCheck: trascrizione su %s: %s", call_id, text)
+    hass.bus.async_fire(EVENT_TRANSCRIPT, {"channel_id": call_id, "text": text})
+    persistent_notification.async_create(
+        hass,
+        f"Chiamante: {caller or 'sconosciuto'}\n\nTesto: \"{text or '(nessun testo riconosciuto)'}\"",
+        title="SpamCheck: messaggio ricevuto",
+        notification_id=f"spamcheck_{call_id}",
+    )
 
 
 async def _synthesize(opts: dict[str, Any], text: str) -> asyncio.Queue[bytes]:
@@ -407,17 +423,7 @@ async def _scenario(
     prepared = asyncio.create_task(_synthesize(opts, phrase_2)) if phrase_2 else None
     try:
         mark("ascolto inizio")
-        text = await _listen(queue, ended, opts, mark)
-        mark("trascrizione pronta")
-        _LOGGER.warning("SpamCheck: trascrizione su %s: %s", call_id, text)
-        hass.bus.async_fire(EVENT_TRANSCRIPT, {"channel_id": call_id, "text": text})
-        persistent_notification.async_create(
-            hass,
-            f"Chiamante: {caller or 'sconosciuto'}\n\nTesto: \"{text or '(nessun testo riconosciuto)'}\"",
-            title="SpamCheck: messaggio ricevuto",
-            notification_id=f"spamcheck_{call_id}",
-        )
-
+        pieces = await _listen(queue, ended, opts, mark)
         if prepared is not None and not ended.is_set():
             frames = await prepared
             mark("frase 2 pronta")
@@ -430,6 +436,11 @@ async def _scenario(
     finally:
         if prepared is not None and not prepared.done():
             prepared.cancel()
+
+    # La trascrizione va avanti in background mentre si sentono la musica e il riaggancio
+    hass.async_create_background_task(
+        _deliver(hass, call_id, caller, pieces), f"spamcheck_deliver_{call_id}"
+    )
 
     path = _mp3_path(opts)
     mark(
