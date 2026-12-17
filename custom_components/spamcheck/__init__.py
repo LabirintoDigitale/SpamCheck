@@ -201,7 +201,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 frontend_url_path="spamcheck",
                 module_url=f"{PANEL_URL_PATH_JS}?v={INTEGRATION_VERSION}",
                 sidebar_title="SpamCheck",
-                sidebar_icon="mdi:shield-phone",
+                sidebar_icon="mdi:phone-alert",
                 require_admin=False,
             )
         except Exception:  # noqa: BLE001
