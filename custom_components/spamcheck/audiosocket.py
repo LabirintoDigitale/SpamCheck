@@ -10,6 +10,7 @@ Flusso:
 from __future__ import annotations
 
 import asyncio
+import collections
 import contextlib
 import logging
 import struct
@@ -77,6 +78,7 @@ MAX_LISTEN_SECONDS = 40  # durata massima dell'ascolto
 PAUSE_SECONDS = 0.6  # pausa che chiude un pezzo di parlato, da trascrivere subito
 MAX_PIECE_SECONDS = 30.0  # durata massima di un pezzo: oltre, si chiude anche senza pausa
 FRAME_SECONDS = 0.02  # durata di un frame audio ricevuto da Asterisk
+PREROLL_SECONDS = 1.0  # audio appena prima della soglia della voce, mandato a Whisper per non perdere l'inizio
 PLAY_TIMEOUT = 300  # limite di sicurezza per la riproduzione di una frase o di un file
 INITIAL_WAIT_SECONDS = 10  # attesa massima del primo suono
 PENDING_TTL = 60  # secondi di validità di una chiamata annunciata dal webhook
@@ -325,6 +327,9 @@ async def _listen(
     last_speech = 0.0
     piece_start = 0.0  # inizio del pezzo in corso
     heard = False
+    preroll: collections.deque[bytes] = collections.deque(
+        maxlen=max(1, round(PREROLL_SECONDS / FRAME_SECONDS))
+    )
     window_peak = 0.0  # livello massimo nell'ultimo intervallo di 2 s (solo per il log)
     window_start = 0.0
 
@@ -364,10 +369,16 @@ async def _listen(
                 if stt is None:
                     stt = SttStream(whisper_host, whisper_port, language)
                     await stt.start()
-                    piece_start = clock
+                    # Prima mando l'audio di poco prima della soglia, così c'è anche l'inizio
+                    for early in preroll:
+                        await stt.send(early)
+                    preroll.clear()
+                    piece_start = clock - PREROLL_SECONDS
                 await stt.send(frame16k)
             elif stt is not None:
                 await stt.send(frame16k)  # silenzio dentro il pezzo
+            else:
+                preroll.append(frame16k)  # silenzio prima del parlato: tengo solo gli ultimi istanti
             # Pausa dopo il parlato: il pezzo parte verso Whisper in background
             if stt is not None and (
                 clock - last_speech >= PAUSE_SECONDS or clock - piece_start >= MAX_PIECE_SECONDS
