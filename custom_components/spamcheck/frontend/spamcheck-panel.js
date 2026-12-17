@@ -27,7 +27,9 @@ const STYLE = `
   th { font-weight: 500; color: var(--secondary-text-color); font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
   td.when { white-space: nowrap; color: var(--secondary-text-color); width: 1%; }
   .empty { padding: 24px 16px; color: var(--secondary-text-color); }
-  .settings { padding: 16px; display: grid; gap: 14px; max-width: 520px; }
+  .settings { padding: 16px; display: grid; gap: 14px; }
+  .settings textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 8px; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: inherit; resize: vertical; }
+  .settings label > span:first-child { font-weight: 500; }
   .settings label { display: grid; gap: 6px; font-size: 14px; }
   .settings .hint { font-size: 12px; color: var(--secondary-text-color); }
   .settings input[type=range] { width: 100%; }
@@ -152,10 +154,10 @@ class SpamCheckPanel extends HTMLElement {
     musicLabel.appendChild(this._afterMusic);
     form.appendChild(musicLabel);
 
-    this._phrase1 = this._textField(form, "Frase 1 (chiamate da SPAM:numero o dirette)");
-    this._phraseTransfer = this._textField(form, "Frase 1 per chiamate passate dal 333 (vuota = frase 1)");
-    this._phrase2 = this._textField(form, "Frase 2 (dopo l'ascolto)");
-    this._mp3 = this._textField(form, "File MP3 da riprodurre (percorso, vuoto = nessuno)", 1);
+    this._phrase1 = this._textField(form, "Frase 1", "Detta per prima nelle chiamate da SPAM:numero o dirette.");
+    this._phraseTransfer = this._textField(form, "Frase 1 per chiamate dal 333", "Vuota = usa la Frase 1.");
+    this._phrase2 = this._textField(form, "Frase 2", "Detta dopo l'ascolto del chiamante.");
+    this._mp3 = this._textField(form, "File MP3 (percorso)", "Vuoto = usa il file scelto dai Media qui sotto, se presente.", 1);
 
     // Selettore dei file dei Media di Home Assistant, come prima
     const mediaLabel = el("label");
@@ -181,9 +183,10 @@ class SpamCheckPanel extends HTMLElement {
     return card;
   }
 
-  _textField(form, labelText, rows = 2) {
+  _textField(form, labelText, hint = "", rows = 2) {
     const label = el("label");
     label.appendChild(el("span", null, labelText));
+    if (hint) label.appendChild(el("span", "hint", hint));
     const area = document.createElement("textarea");
     area.rows = rows;
     area.style.font = "inherit";
