@@ -180,24 +180,28 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     # Pannello "SpamCheck" nella barra laterale con la cronologia per numero
     if not hass.data[DOMAIN].get("panel_registered"):
-        await hass.http.async_register_static_path(
-            [
-                StaticPathConfig(
-                    PANEL_URL_PATH_JS,
-                    str(Path(__file__).parent / "frontend" / "spamcheck-panel.js"),
-                    False,
-                )
-            ]
-        )
-        panel_custom.async_register_panel(
-            hass,
-            webcomponent_name="spamcheck-panel",
-            frontend_url_path="spamcheck",
-            module_url=PANEL_URL_PATH_JS,
-            sidebar_title="SpamCheck",
-            sidebar_icon="mdi:shield-phone",
-            require_admin=False,
-        )
+        # Un errore del pannello non deve impedire l'avvio dell'integrazione
+        try:
+            await hass.http.async_register_static_path(
+                [
+                    StaticPathConfig(
+                        PANEL_URL_PATH_JS,
+                        str(Path(__file__).parent / "frontend" / "spamcheck-panel.js"),
+                        False,
+                    )
+                ]
+            )
+            panel_custom.async_register_panel(
+                hass,
+                webcomponent_name="spamcheck-panel",
+                frontend_url_path="spamcheck",
+                module_url=PANEL_URL_PATH_JS,
+                sidebar_title="SpamCheck",
+                sidebar_icon="mdi:shield-phone",
+                require_admin=False,
+            )
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("SpamCheck: pannello laterale non registrato")
         hass.data[DOMAIN]["panel_registered"] = True
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
