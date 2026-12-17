@@ -464,6 +464,9 @@ async def _deliver(
     _mark(call_id, "trascrizione pronta")
     _LOGGER.warning("SpamCheck: trascrizione su %s: %s", call_id, text)
     hass.bus.async_fire(EVENT_TRANSCRIPT, {"channel_id": call_id, "text": text})
+    history = hass.data.get(DOMAIN, {}).get("history")
+    if history is not None:
+        await history.async_add(caller, text)
     persistent_notification.async_create(
         hass,
         f"Chiamante: {caller or 'sconosciuto'}\n\nTesto: \"{text or '(nessun testo riconosciuto)'}\"",

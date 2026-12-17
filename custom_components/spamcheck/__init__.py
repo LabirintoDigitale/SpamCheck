@@ -35,8 +35,9 @@ from .const import (
     WEBHOOK_MSG_ID,
 )
 from .scenario import register_audio_view, run_scenario
+from .history import CallHistory
 
-PLATFORMS = [Platform.BUTTON]
+PLATFORMS = [Platform.BUTTON, Platform.SENSOR, Platform.SELECT]
 
 SERVICE_CHANNEL_SCHEMA = vol.Schema({vol.Required("channel_id"): str})
 SERVICE_PLAY_SCHEMA = vol.Schema(
@@ -169,6 +170,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     hass.data[DOMAIN][f"{entry.entry_id}_audiosocket"] = server
 
+    history = CallHistory(hass)
+    await history.async_load()
+    hass.data[DOMAIN]["history"] = history
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
