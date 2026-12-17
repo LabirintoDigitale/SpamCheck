@@ -42,6 +42,9 @@ from .history import CallHistory
 
 PLATFORMS = [Platform.BUTTON, Platform.SENSOR, Platform.SELECT]
 PANEL_URL_PATH_JS = "/spamcheck_panel/spamcheck-panel.js"
+INTEGRATION_VERSION = json.loads(
+    (Path(__file__).parent / "manifest.json").read_text(encoding="utf-8")
+).get("version", "0")
 
 SERVICE_CHANNEL_SCHEMA = vol.Schema({vol.Required("channel_id"): str})
 SERVICE_PLAY_SCHEMA = vol.Schema(
@@ -183,7 +186,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if not hass.data[DOMAIN].get("panel_registered"):
         # Un errore del pannello non deve impedire l'avvio dell'integrazione
         try:
-            await hass.http.async_register_static_path(
+            await hass.http.async_register_static_paths(
                 [
                     StaticPathConfig(
                         PANEL_URL_PATH_JS,
@@ -192,11 +195,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     )
                 ]
             )
-            panel_custom.async_register_panel(
+            await panel_custom.async_register_panel(
                 hass,
                 webcomponent_name="spamcheck-panel",
                 frontend_url_path="spamcheck",
-                module_url=PANEL_URL_PATH_JS,
+                module_url=f"{PANEL_URL_PATH_JS}?v={INTEGRATION_VERSION}",
                 sidebar_title="SpamCheck",
                 sidebar_icon="mdi:shield-phone",
                 require_admin=False,
