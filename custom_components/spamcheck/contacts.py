@@ -53,11 +53,15 @@ def find_name(hass: HomeAssistant, number: str) -> str | None:
     if not isinstance(contacts, dict):
         return None
 
-    for contact in contacts.values():
-        d = contact.get("data", {}) if isinstance(contact, dict) else {}
-        for phone in d.get("phones", []):
-            if not isinstance(phone, dict):
-                continue
-            if _same_number(normalize(str(phone.get("number", ""))), target):
-                return _contact_name(d) or None
+    # una rubrica per ogni utente di Home Assistant: si cerca in tutte
+    for mine in contacts.values():
+        if not isinstance(mine, dict):
+            continue
+        for contact in mine.values():
+            d = contact.get("data", {}) if isinstance(contact, dict) else {}
+            for phone in d.get("phones", []):
+                if not isinstance(phone, dict):
+                    continue
+                if _same_number(normalize(str(phone.get("number", ""))), target):
+                    return _contact_name(d) or None
     return None
