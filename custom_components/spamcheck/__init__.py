@@ -38,6 +38,7 @@ from .const import (
     OPT_AFTER_MUSIC,
     OPT_AUTO_ANSWER,
     OPT_HANGUP_DELAY,
+    OPT_MP3_MEDIA,
     OPT_MP3_PATH,
     OPT_PHRASE_1,
     OPT_PHRASE_2,
@@ -84,6 +85,7 @@ def ws_get_settings(hass: HomeAssistant, connection, msg) -> None:
             "phrase_transfer": options.get(OPT_PHRASE_TRANSFER, ""),
             "phrase_2": options.get(OPT_PHRASE_2, ""),
             "mp3_path": options.get(OPT_MP3_PATH, ""),
+            "mp3_media": options.get(OPT_MP3_MEDIA) or {},
         },
     )
 
@@ -100,6 +102,7 @@ def ws_get_settings(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("phrase_transfer"): str,
         vol.Optional("phrase_2"): str,
         vol.Optional("mp3_path"): str,
+        vol.Optional("mp3_media"): dict,
     }
 )
 @callback
@@ -112,7 +115,7 @@ def ws_set_settings(hass: HomeAssistant, connection, msg) -> None:
         return
     changes = {
         key: msg[key]
-        for key in (OPT_HANGUP_DELAY, OPT_AFTER_MUSIC, OPT_PHRASE_1, OPT_PHRASE_TRANSFER, OPT_PHRASE_2, OPT_MP3_PATH)
+        for key in (OPT_HANGUP_DELAY, OPT_AFTER_MUSIC, OPT_PHRASE_1, OPT_PHRASE_TRANSFER, OPT_PHRASE_2, OPT_MP3_PATH, OPT_MP3_MEDIA)
         if key in msg
     }
     hass.config_entries.async_update_entry(entry, options={**entry.options, **changes})

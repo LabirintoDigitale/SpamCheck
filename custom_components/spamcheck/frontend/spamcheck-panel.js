@@ -65,6 +65,7 @@ class SpamCheckPanel extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
+    if (this._mediaPicker) this._mediaPicker.hass = hass;
     if (!this._settings && !this._loading) this._loadSettings();
     this._renderHistory();
   }
@@ -156,6 +157,18 @@ class SpamCheckPanel extends HTMLElement {
     this._phrase2 = this._textField(form, "Frase 2 (dopo l'ascolto)");
     this._mp3 = this._textField(form, "File MP3 da riprodurre (percorso, vuoto = nessuno)", 1);
 
+    // Selettore dei file dei Media di Home Assistant, come prima
+    const mediaLabel = el("label");
+    mediaLabel.appendChild(el("span", null, "File MP3 dai Media di Home Assistant"));
+    this._mediaPicker = document.createElement("ha-selector");
+    this._mediaPicker.selector = { media: { accept: ["audio/*"] } };
+    this._mediaPicker.label = "File MP3";
+    this._mediaPicker.addEventListener("value-changed", (ev) => {
+      this._mediaValue = ev.detail.value;
+    });
+    mediaLabel.appendChild(this._mediaPicker);
+    form.appendChild(mediaLabel);
+
     const actions = el("div", "actions");
     this._save = el("button", "save", "Salva");
     this._save.addEventListener("click", () => this._saveSettings());
@@ -194,6 +207,10 @@ class SpamCheckPanel extends HTMLElement {
     this._phraseTransfer.value = this._settings.phrase_transfer || "";
     this._phrase2.value = this._settings.phrase_2 || "";
     this._mp3.value = this._settings.mp3_path || "";
+    this._mediaValue = this._settings.mp3_media || {};
+    if (this._mediaPicker) {
+      this._mediaPicker.value = this._mediaValue;
+    }
   }
 
   async _loadSettings() {
@@ -221,6 +238,7 @@ class SpamCheckPanel extends HTMLElement {
         phrase_transfer: this._phraseTransfer.value.trim(),
         phrase_2: this._phrase2.value.trim(),
         mp3_path: this._mp3.value.trim(),
+        mp3_media: this._mediaValue || {},
       };
       await this._hass.callWS({ type: "spamcheck/settings/set", ...values });
       this._settings = { ...this._settings, ...values };
