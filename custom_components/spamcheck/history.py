@@ -66,6 +66,14 @@ class CallHistory:
         )
         return list(reversed(entries))[:SHOWN_ENTRIES]
 
+    def count_for(self, number: str) -> int:
+        return sum(1 for e in self._entries if e["numero"] == number)
+
+    def entries_for(self, number: str) -> list[dict[str, Any]]:
+        """Ultime chiamate di un numero, più recenti per prime."""
+        matches = [e for e in self._entries if e["numero"] == number]
+        return list(reversed(matches))[:SHOWN_ENTRIES]
+
     def select(self, option: str) -> None:
         self.selected = option
         self._notify()
