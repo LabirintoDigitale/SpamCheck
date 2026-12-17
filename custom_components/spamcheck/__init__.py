@@ -8,7 +8,10 @@ import logging
 from typing import Any
 
 import voluptuous as vol
-from homeassistant.components import webhook
+from pathlib import Path
+
+from homeassistant.components import panel_custom, webhook
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall
@@ -38,6 +41,7 @@ from .scenario import register_audio_view, run_scenario
 from .history import CallHistory
 
 PLATFORMS = [Platform.BUTTON, Platform.SENSOR, Platform.SELECT]
+PANEL_URL_PATH_JS = "/spamcheck_panel/spamcheck-panel.js"
 
 SERVICE_CHANNEL_SCHEMA = vol.Schema({vol.Required("channel_id"): str})
 SERVICE_PLAY_SCHEMA = vol.Schema(
@@ -173,6 +177,29 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     history = CallHistory(hass)
     await history.async_load()
     hass.data[DOMAIN]["history"] = history
+
+    # Pannello "SpamCheck" nella barra laterale con la cronologia per numero
+    if not hass.data[DOMAIN].get("panel_registered"):
+        await hass.http.async_register_static_path(
+            [
+                StaticPathConfig(
+                    PANEL_URL_PATH_JS,
+                    str(Path(__file__).parent / "frontend" / "spamcheck-panel.js"),
+                    False,
+                )
+            ]
+        )
+        panel_custom.async_register_panel(
+            hass,
+            webcomponent_name="spamcheck-panel",
+            frontend_url_path="spamcheck",
+            module_url=PANEL_URL_PATH_JS,
+            sidebar_title="SpamCheck",
+            sidebar_icon="mdi:shield-phone",
+            require_admin=False,
+        )
+        hass.data[DOMAIN]["panel_registered"] = True
+
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
