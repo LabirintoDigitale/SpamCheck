@@ -40,6 +40,8 @@ from .const import (
     DEFAULT_AMI_USER,
     OPT_AMI_SECRET,
     OPT_AMI_USER,
+    AFTER_MUSIC_VOICEMAIL,
+    DEFAULT_AFTER_MUSIC,
     DEFAULT_HANGUP_DELAY,
     DEFAULT_HOST_HA,
     DEFAULT_PIPER_PORT,
@@ -48,6 +50,7 @@ from .const import (
     DEFAULT_WHISPER_PORT,
     DOMAIN,
     EVENT_TRANSCRIPT,
+    OPT_AFTER_MUSIC,
     OPT_HANGUP_DELAY,
     OPT_MP3_MEDIA,
     OPT_NOTIFY_EXTENSIONS,
@@ -114,8 +117,12 @@ def _take_call(hass: HomeAssistant, call_id: str) -> str:
 
 
 async def webhook_call(hass: HomeAssistant, webhook_id: str, request: web.Request) -> web.Response:
-    """Riceve dal dialplan UUID e numero del chiamante, prima della connessione AudioSocket."""
-    data = await request.post()
+    """Riceve dal dialplan UUID e numero del chiamante, prima della connessione AudioSocket.
+
+    Risponde con cosa fare dopo la musica ("hangup" o "voicemail"), che il dialplan legge
+    con CURL() e usa quando AudioSocket termina.
+    """
+    data = await request.post() if request.method == "POST" else request.query
     call_id = str(data.get("uuid", "")).strip()
     caller = str(data.get("caller", "")).strip()
     dest = str(data.get("dest", "")).strip()
@@ -124,7 +131,10 @@ async def webhook_call(hass: HomeAssistant, webhook_id: str, request: web.Reques
         if dest:
             # Destinatario della trascrizione, indicato da chi ha mandato SPAM:NUMERO
             hass.data.setdefault(DOMAIN, {}).setdefault(DEST_KEY, {})[call_id] = dest
-    return web.Response(text="ok")
+    entries = hass.config_entries.async_entries(DOMAIN)
+    options = entries[0].options if entries else {}
+    mode = options.get(OPT_AFTER_MUSIC, DEFAULT_AFTER_MUSIC)
+    return web.Response(text=mode if mode == AFTER_MUSIC_VOICEMAIL else "hangup")
 
 
 async def webhook_message(hass: HomeAssistant, webhook_id: str, request: web.Request) -> web.Response:

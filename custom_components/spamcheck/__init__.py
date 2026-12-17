@@ -145,7 +145,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     # AudioSocket: il dialplan manda qui l'audio della chiamata (porta TCP)
     if not hass.data[DOMAIN].get("webhook_registered"):
-        webhook.async_register(hass, DOMAIN, "SpamCheck chiamata", WEBHOOK_ID, webhook_call)
+        webhook.async_register(
+            hass,
+            DOMAIN,
+            "SpamCheck chiamata",
+            WEBHOOK_ID,
+            webhook_call,
+            allowed_methods=["GET", "POST"],
+        )
         webhook.async_register(
             hass,
             DOMAIN,

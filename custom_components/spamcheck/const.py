@@ -28,6 +28,10 @@ OPT_SILENCE_SECONDS = "silence_seconds"
 OPT_MP3_PATH = "mp3_path"
 OPT_MP3_MEDIA = "mp3_media"
 OPT_HANGUP_DELAY = "hangup_delay"
+# Dopo la musica: "hangup" riattacca, "voicemail" manda la chiamata alla segreteria
+OPT_AFTER_MUSIC = "after_music"
+AFTER_MUSIC_HANGUP = "hangup"
+AFTER_MUSIC_VOICEMAIL = "voicemail"
 # Interni (separati da virgola) che ricevono un SIP MESSAGE con il testo della chiamata.
 # Formato per ogni voce: "411" (chan_sip) oppure "PJSIP/9901" per gli endpoint PJSIP.
 OPT_NOTIFY_EXTENSIONS = "notify_extensions"
@@ -43,6 +47,8 @@ DEFAULT_WHISPER_PORT = 10330
 DEFAULT_WHISPER_LANGUAGE = "it"
 DEFAULT_SILENCE_SECONDS = 2
 DEFAULT_HANGUP_DELAY = 5
+MAX_HANGUP_DELAY = 180
+DEFAULT_AFTER_MUSIC = "hangup"
 
 # AudioSocket: porta TCP su cui Asterisk manda l'audio delle chiamate
 DEFAULT_AUDIOSOCKET_PORT = 9093

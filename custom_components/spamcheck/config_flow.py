@@ -21,8 +21,10 @@ from .const import (
     CONF_USERNAME,
     DEFAULT_AMI_USER,
     DEFAULT_APP_NAME,
+    DEFAULT_AFTER_MUSIC,
     DEFAULT_HANGUP_DELAY,
     DEFAULT_HOST_HA,
+    MAX_HANGUP_DELAY,
     DEFAULT_PIPER_PORT,
     DEFAULT_PORT,
     DEFAULT_SILENCE_SECONDS,
@@ -32,6 +34,9 @@ from .const import (
     OPT_AMI_SECRET,
     OPT_AMI_USER,
     OPT_AUTO_ANSWER,
+    AFTER_MUSIC_HANGUP,
+    AFTER_MUSIC_VOICEMAIL,
+    OPT_AFTER_MUSIC,
     OPT_HANGUP_DELAY,
     OPT_MP3_MEDIA,
     OPT_MP3_PATH,
@@ -98,7 +103,24 @@ def _options_schema(options: dict[str, Any], voices: list[str]) -> vol.Schema:
             vol.Optional(OPT_MP3_PATH, description={"suggested_value": d(OPT_MP3_PATH, "")}): selector.TextSelector(),
             vol.Optional(
                 OPT_HANGUP_DELAY, default=d(OPT_HANGUP_DELAY, DEFAULT_HANGUP_DELAY)
-            ): vol.All(int, vol.Range(min=0, max=55)),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0,
+                    max=MAX_HANGUP_DELAY,
+                    step=5,
+                    unit_of_measurement="s",
+                    mode=selector.NumberSelectorMode.SLIDER,
+                )
+            ),
+            vol.Optional(
+                OPT_AFTER_MUSIC, default=d(OPT_AFTER_MUSIC, DEFAULT_AFTER_MUSIC)
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[AFTER_MUSIC_HANGUP, AFTER_MUSIC_VOICEMAIL],
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                    translation_key="after_music",
+                )
+            ),
             vol.Optional(
                 OPT_NOTIFY_EXTENSIONS,
                 description={"suggested_value": d(OPT_NOTIFY_EXTENSIONS, "")},
