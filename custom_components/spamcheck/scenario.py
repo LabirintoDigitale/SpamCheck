@@ -17,6 +17,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.network import get_url
 
 from .ari_client import AriClient
+from .contacts import find_name
 from .const import (
     DEFAULT_HANGUP_DELAY,
     DEFAULT_HOST_HA,
@@ -201,9 +202,13 @@ async def run_scenario(
         text = await _listen(hass, client, channel_id, opts)
         _LOGGER.warning("SpamCheck: trascrizione su %s: %s", channel_id, text)
         hass.bus.async_fire(EVENT_TRANSCRIPT, {"channel_id": channel_id, "text": text})
+        caller_name = find_name(hass, caller_number) if caller_number else None
+        caller_label = (
+            f"{caller_name} ({caller_number})" if caller_name else (caller_number or "sconosciuto")
+        )
         persistent_notification.async_create(
             hass,
-            f"Chiamante: {caller_number or 'sconosciuto'}\n\nTesto: \"{text or '(nessun testo riconosciuto)'}\"",
+            f"Chiamante: {caller_label}\n\nTesto: \"{text or '(nessun testo riconosciuto)'}\"",
             title="SpamCheck: messaggio ricevuto",
             notification_id=f"spamcheck_{channel_id}",
         )

@@ -11,6 +11,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
+from .contacts import find_name
 from .history import CallHistory
 
 
@@ -71,11 +72,18 @@ class SpamCheckNumberSensor(SensorEntity):
     def __init__(self, history: CallHistory, entry: ConfigEntry, number: str) -> None:
         self._history = history
         self._number = number
-        self._attr_name = number
         self._attr_unique_id = f"{entry.entry_id}_numero_{number}"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)}, name="SpamCheck"
         )
+
+    @property
+    def name(self) -> str:
+        """Nome dalla rubrica se il numero è in rubrica, altrimenti il numero."""
+        return self._contact_name() or self._number
+
+    def _contact_name(self) -> str | None:
+        return find_name(self.hass, self._number) if self.hass else None
 
     @property
     def native_value(self) -> int:
@@ -86,6 +94,7 @@ class SpamCheckNumberSensor(SensorEntity):
         calls = self._history.entries_for(self._number)
         return {
             "numero": self._number,
+            "nome": self._contact_name() or "",
             "ultimo_messaggio": calls[0]["messaggio"] if calls else "",
             "chiamate": calls,
         }

@@ -258,6 +258,7 @@ class SpamCheckPanel extends HTMLElement {
       .filter((s) => s.attributes && typeof s.attributes.numero === "string" && Array.isArray(s.attributes.chiamate))
       .map((s) => ({
         numero: s.attributes.numero,
+        nome: s.attributes.nome || "",
         count: Number(s.state) || 0,
         ultimo: s.attributes.ultimo_messaggio || "",
         chiamate: s.attributes.chiamate,
@@ -286,8 +287,8 @@ class SpamCheckPanel extends HTMLElement {
     for (const n of numbers) {
       const btn = el("button", "num" + (n.numero === this._selected ? " active" : ""));
       const left = el("span");
-      left.appendChild(document.createTextNode(n.numero));
-      left.appendChild(el("span", "meta", n.ultimo || "(nessun testo riconosciuto)"));
+      left.appendChild(document.createTextNode(n.nome || n.numero));
+      left.appendChild(el("span", "meta", n.nome ? `${n.numero} · ${n.ultimo || "(nessun testo riconosciuto)"}` : (n.ultimo || "(nessun testo riconosciuto)")));
       btn.appendChild(left);
       btn.appendChild(el("span", "badge", n.count));
       btn.addEventListener("click", () => {
@@ -299,7 +300,8 @@ class SpamCheckPanel extends HTMLElement {
     grid.appendChild(listCard);
 
     const detailCard = el("div", "card");
-    detailCard.appendChild(el("h2", null, selected ? `Chiamate da ${selected.numero}` : "Dettagli"));
+    const selectedLabel = selected ? (selected.nome ? `${selected.nome} (${selected.numero})` : selected.numero) : "";
+    detailCard.appendChild(el("h2", null, selected ? `Chiamate da ${selectedLabel}` : "Dettagli"));
     if (selected) {
       const table = el("table");
       const thead = el("thead");
