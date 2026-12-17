@@ -1,15 +1,20 @@
 // Pannello SpamCheck nella barra laterale di Home Assistant.
-// Mostra i numeri che hanno chiamato e la cronologia con data, ora e messaggio tradotto.
-// Nessun build: un custom element semplice. Tutti i testi arrivano dal sensore e vengono
-// inseriti con textContent, quindi il contenuto della trascrizione non viene mai interpretato come HTML.
+// Cronologia per numero, versione dell'integrazione e impostazioni (ingranaggio in alto a destra).
+// Nessun build: un custom element semplice. Tutti i testi arrivano dal sensore o dalle
+// impostazioni e vengono inseriti con textContent, quindi non vengono mai interpretati come HTML.
 
 const STYLE = `
   :host { display: block; height: 100%; box-sizing: border-box; }
   .page { padding: 16px; color: var(--primary-text-color); font-family: var(--paper-font-body1_-_font-family, sans-serif); }
-  h1 { font-size: 22px; font-weight: 400; margin: 8px 0 16px; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 0 16px; }
+  h1 { font-size: 22px; font-weight: 400; margin: 0; }
+  .version { font-size: 13px; color: var(--secondary-text-color); margin-left: 8px; }
+  .gear { border: 0; background: none; cursor: pointer; color: var(--primary-text-color); padding: 8px; border-radius: 50%; display: flex; }
+  .gear:hover { background: var(--secondary-background-color); }
+  .gear.active { color: var(--primary-color); }
   .grid { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: 16px; }
   @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
-  .card { background: var(--card-background-color, #fff); border-radius: 12px; box-shadow: var(--ha-card-box-shadow, none); overflow: hidden; }
+  .card { background: var(--card-background-color, #fff); border-radius: 12px; box-shadow: var(--ha-card-box-shadow, none); overflow: hidden; margin-bottom: 16px; }
   .card h2 { font-size: 16px; font-weight: 500; margin: 0; padding: 14px 16px; border-bottom: 1px solid var(--divider-color); }
   .num { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 12px 16px; border: 0; background: none; color: inherit; cursor: pointer; text-align: left; border-bottom: 1px solid var(--divider-color); font: inherit; }
   .num:hover { background: var(--secondary-background-color); }
@@ -22,7 +27,22 @@ const STYLE = `
   th { font-weight: 500; color: var(--secondary-text-color); font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
   td.when { white-space: nowrap; color: var(--secondary-text-color); width: 1%; }
   .empty { padding: 24px 16px; color: var(--secondary-text-color); }
+  .settings { padding: 16px; display: grid; gap: 14px; max-width: 520px; }
+  .settings label { display: grid; gap: 6px; font-size: 14px; }
+  .settings .hint { font-size: 12px; color: var(--secondary-text-color); }
+  .settings input[type=range] { width: 100%; }
+  .settings select { padding: 8px; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: inherit; font: inherit; }
+  .actions { display: flex; align-items: center; gap: 12px; }
+  .save { padding: 8px 16px; border: 0; border-radius: 8px; background: var(--primary-color); color: var(--text-primary-color, #fff); cursor: pointer; font: inherit; }
+  .status { font-size: 13px; color: var(--secondary-text-color); }
+  .error { color: var(--error-color, #b00020); }
+  [hidden] { display: none !important; }
 `;
+
+const AFTER_MUSIC_OPTIONS = [
+  ["hangup", "Riaggancia"],
+  ["voicemail", "Invia alla segreteria"],
+];
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -38,11 +58,15 @@ class SpamCheckPanel extends HTMLElement {
     this._hass = null;
     this._selected = null;
     this._built = false;
+    this._settings = null;
+    this._settingsOpen = false;
+    this._loading = false;
   }
 
   set hass(hass) {
     this._hass = hass;
-    this._render();
+    if (!this._settings && !this._loading) this._loadSettings();
+    this._renderHistory();
   }
 
   set narrow(value) {
@@ -51,7 +75,7 @@ class SpamCheckPanel extends HTMLElement {
 
   connectedCallback() {
     this._build();
-    this._render();
+    this._renderHistory();
   }
 
   _build() {
@@ -60,8 +84,126 @@ class SpamCheckPanel extends HTMLElement {
     const style = document.createElement("style");
     style.textContent = STYLE;
     this.shadowRoot.appendChild(style);
+
     this._page = el("div", "page");
     this.shadowRoot.appendChild(this._page);
+
+    const top = el("div", "top");
+    const title = el("div");
+    title.style.display = "flex";
+    title.style.alignItems = "baseline";
+    title.appendChild(el("h1", null, "SpamCheck: cronologia chiamate"));
+    this._version = el("span", "version", "");
+    title.appendChild(this._version);
+    top.appendChild(title);
+
+    this._gear = el("button", "gear");
+    this._gear.title = "Impostazioni";
+    this._gear.setAttribute("aria-label", "Impostazioni");
+    const icon = document.createElement("ha-icon");
+    icon.setAttribute("icon", "mdi:cog");
+    this._gear.appendChild(icon);
+    this._gear.addEventListener("click", () => {
+      this._settingsOpen = !this._settingsOpen;
+      this._gear.classList.toggle("active", this._settingsOpen);
+      this._settingsCard.hidden = !this._settingsOpen;
+    });
+    top.appendChild(this._gear);
+    this._page.appendChild(top);
+
+    this._settingsCard = this._buildSettingsCard();
+    this._settingsCard.hidden = true;
+    this._page.appendChild(this._settingsCard);
+
+    this._historyBox = el("div");
+    this._page.appendChild(this._historyBox);
+  }
+
+  _buildSettingsCard() {
+    const card = el("div", "card");
+    card.appendChild(el("h2", null, "Impostazioni"));
+    const form = el("div", "settings");
+
+    const delayLabel = el("label");
+    delayLabel.appendChild(el("span", null, "Secondi di attesa dopo la musica"));
+    this._delayValue = el("span", "hint", "");
+    delayLabel.appendChild(this._delayValue);
+    this._delay = document.createElement("input");
+    this._delay.type = "range";
+    this._delay.min = "0";
+    this._delay.max = "180";
+    this._delay.step = "5";
+    this._delay.addEventListener("input", () => {
+      this._delayValue.textContent = `${this._delay.value} s`;
+    });
+    delayLabel.appendChild(this._delay);
+    form.appendChild(delayLabel);
+
+    const musicLabel = el("label");
+    musicLabel.appendChild(el("span", null, "Dopo la musica"));
+    this._afterMusic = document.createElement("select");
+    for (const [value, text] of AFTER_MUSIC_OPTIONS) {
+      const opt = document.createElement("option");
+      opt.value = value;
+      opt.textContent = text;
+      this._afterMusic.appendChild(opt);
+    }
+    musicLabel.appendChild(this._afterMusic);
+    form.appendChild(musicLabel);
+
+    const actions = el("div", "actions");
+    this._save = el("button", "save", "Salva");
+    this._save.addEventListener("click", () => this._saveSettings());
+    actions.appendChild(this._save);
+    this._status = el("span", "status", "");
+    actions.appendChild(this._status);
+    form.appendChild(actions);
+
+    card.appendChild(form);
+    return card;
+  }
+
+  _fillSettings() {
+    if (!this._settings) return;
+    this._version.textContent = `v${this._settings.version || ""}`;
+    this._delay.value = String(this._settings.hangup_delay);
+    this._delayValue.textContent = `${this._settings.hangup_delay} s`;
+    this._afterMusic.value = this._settings.after_music;
+  }
+
+  async _loadSettings() {
+    if (!this._hass) return;
+    this._loading = true;
+    try {
+      this._settings = await this._hass.callWS({ type: "spamcheck/settings/get" });
+      this._fillSettings();
+    } catch (err) {
+      this._status.textContent = "Impostazioni non disponibili";
+      this._status.classList.add("error");
+    } finally {
+      this._loading = false;
+    }
+  }
+
+  async _saveSettings() {
+    this._status.classList.remove("error");
+    this._status.textContent = "Salvataggio…";
+    try {
+      await this._hass.callWS({
+        type: "spamcheck/settings/set",
+        hangup_delay: Number(this._delay.value),
+        after_music: this._afterMusic.value,
+      });
+      this._settings = {
+        ...this._settings,
+        hangup_delay: Number(this._delay.value),
+        after_music: this._afterMusic.value,
+      };
+      this._status.textContent = "Salvato";
+    } catch (err) {
+      this._status.textContent = `Errore: ${err && err.message ? err.message : err}`;
+      this._status.classList.add("error");
+    }
   }
 
   _numbers() {
@@ -77,19 +219,17 @@ class SpamCheckPanel extends HTMLElement {
       .sort((a, b) => b.count - a.count || a.numero.localeCompare(b.numero));
   }
 
-  _render() {
-    if (!this._page || !this._hass) return;
+  _renderHistory() {
+    if (!this._historyBox || !this._hass) return;
     const numbers = this._numbers();
     if (!numbers.some((n) => n.numero === this._selected)) {
       this._selected = numbers.length ? numbers[0].numero : null;
     }
     const selected = numbers.find((n) => n.numero === this._selected) || null;
 
-    this._page.textContent = "";
-    this._page.appendChild(el("h1", null, "SpamCheck: cronologia chiamate"));
-
+    this._historyBox.textContent = "";
     if (!numbers.length) {
-      this._page.appendChild(el("div", "card empty", "Nessuna chiamata ancora registrata."));
+      this._historyBox.appendChild(el("div", "card empty", "Nessuna chiamata ancora registrata."));
       return;
     }
 
@@ -106,7 +246,7 @@ class SpamCheckPanel extends HTMLElement {
       btn.appendChild(el("span", "badge", n.count));
       btn.addEventListener("click", () => {
         this._selected = n.numero;
-        this._render();
+        this._renderHistory();
       });
       listCard.appendChild(btn);
     }
@@ -134,7 +274,7 @@ class SpamCheckPanel extends HTMLElement {
     }
     grid.appendChild(detailCard);
 
-    this._page.appendChild(grid);
+    this._historyBox.appendChild(grid);
   }
 }
 

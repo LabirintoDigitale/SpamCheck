@@ -10,11 +10,11 @@ from typing import Any
 import voluptuous as vol
 from pathlib import Path
 
-from homeassistant.components import panel_custom, webhook
+from homeassistant.components import panel_custom, webhook, websocket_api
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import HomeAssistantError
 
 from .ari_client import AriClient
@@ -26,11 +26,18 @@ from .const import (
     CONF_PORT,
     CONF_USE_SSL,
     CONF_USERNAME,
+    AFTER_MUSIC_HANGUP,
+    AFTER_MUSIC_VOICEMAIL,
+    DEFAULT_AFTER_MUSIC,
     DEFAULT_APP_NAME,
     DEFAULT_AUDIOSOCKET_PORT,
+    DEFAULT_HANGUP_DELAY,
     DOMAIN,
     EVENT_CALL,
+    MAX_HANGUP_DELAY,
+    OPT_AFTER_MUSIC,
     OPT_AUTO_ANSWER,
+    OPT_HANGUP_DELAY,
     SERVICE_ANSWER,
     SERVICE_HANGUP,
     SERVICE_PLAY,
@@ -45,6 +52,58 @@ PANEL_URL_PATH_JS = "/spamcheck_panel/spamcheck-panel.js"
 INTEGRATION_VERSION = json.loads(
     (Path(__file__).parent / "manifest.json").read_text(encoding="utf-8")
 ).get("version", "0")
+
+def _spamcheck_entry(hass: HomeAssistant) -> ConfigEntry:
+    entries = hass.config_entries.async_entries(DOMAIN)
+    if not entries:
+        raise HomeAssistantError("SpamCheck non è configurato")
+    return entries[0]
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "spamcheck/settings/get"})
+@callback
+def ws_get_settings(hass: HomeAssistant, connection, msg) -> None:
+    """Restituisce versione e impostazioni modificabili dal pannello."""
+    try:
+        options = _spamcheck_entry(hass).options
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "not_configured", str(err))
+        return
+    connection.send_result(
+        msg["id"],
+        {
+            "version": INTEGRATION_VERSION,
+            "hangup_delay": options.get(OPT_HANGUP_DELAY, DEFAULT_HANGUP_DELAY),
+            "after_music": options.get(OPT_AFTER_MUSIC, DEFAULT_AFTER_MUSIC),
+        },
+    )
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "spamcheck/settings/set",
+        vol.Optional("hangup_delay"): vol.All(
+            vol.Coerce(int), vol.Range(min=0, max=MAX_HANGUP_DELAY)
+        ),
+        vol.Optional("after_music"): vol.In([AFTER_MUSIC_HANGUP, AFTER_MUSIC_VOICEMAIL]),
+    }
+)
+@callback
+def ws_set_settings(hass: HomeAssistant, connection, msg) -> None:
+    """Salva le impostazioni scelte dal pannello nelle opzioni dell'integrazione."""
+    try:
+        entry = _spamcheck_entry(hass)
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "not_configured", str(err))
+        return
+    changes = {
+        key: msg[key] for key in (OPT_HANGUP_DELAY, OPT_AFTER_MUSIC) if key in msg
+    }
+    hass.config_entries.async_update_entry(entry, options={**entry.options, **changes})
+    connection.send_result(msg["id"], {"ok": True})
+
 
 SERVICE_CHANNEL_SCHEMA = vol.Schema({vol.Required("channel_id"): str})
 SERVICE_PLAY_SCHEMA = vol.Schema(
@@ -186,6 +245,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if not hass.data[DOMAIN].get("panel_registered"):
         # Un errore del pannello non deve impedire l'avvio dell'integrazione
         try:
+            websocket_api.async_register_command(hass, ws_get_settings)
+            websocket_api.async_register_command(hass, ws_set_settings)
             await hass.http.async_register_static_paths(
                 [
                     StaticPathConfig(
