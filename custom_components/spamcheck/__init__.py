@@ -146,7 +146,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         on_call=_on_call,
     )
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = client
-    client.start()
+    # Il listener ARI non parte più: le chiamate passano da AudioSocket e i messaggi da AMI.
+    # Il client resta disponibile per i servizi answer, hangup e play.
 
     # AudioSocket: il dialplan manda qui l'audio della chiamata (porta TCP)
     if not hass.data[DOMAIN].get("webhook_registered"):
