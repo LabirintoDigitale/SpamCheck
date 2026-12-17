@@ -29,7 +29,8 @@
         "description": "Se attivo, SpamCheck risponde da solo, dice la prima frase, ascolta il chiamante, trascrive, dice la seconda frase, riproduce l'mp3 e chiude. Piper e Whisper devono essere raggiungibili (porte Wyoming).",
         "data": {
           "auto_answer": "Attiva lo scenario vocale",
-          "phrase_1": "Frase 1 (TTS)",
+          "phrase_1": "Frase 1 (TTS): chiamate da SPAM:numero o dirette",
+          "phrase_transfer": "Frase 1 per chiamate passate dal 333 (vuota = frase 1)",
           "piper_host": "Host Piper",
           "piper_port": "Porta Piper (Wyoming)",
           "piper_voice": "Voce Piper (vuoto = predefinita)",

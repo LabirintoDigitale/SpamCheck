@@ -58,6 +58,8 @@ from .const import (
     OPT_MP3_PATH,
     OPT_PHRASE_1,
     OPT_PHRASE_2,
+    OPT_PHRASE_TRANSFER,
+    ORIGIN_TRANSFER,
     OPT_PIPER_HOST,
     OPT_PIPER_PORT,
     OPT_PIPER_VOICE,
@@ -81,6 +83,7 @@ PENDING_TTL = 60  # secondi di validità di una chiamata annunciata dal webhook
 PENDING_KEY = f"{DOMAIN}_pending"
 # Destinatario della trascrizione per chiamata (indicato da chi ha mandato SPAM:NUMERO)
 DEST_KEY = "dest_by_call"
+ORIGIN_KEY = "origin_by_call"  # come è arrivata la chiamata: da SPAM:numero o dal 333
 _CALL_START: dict[str, float] = {}
 _DEBUG_PATH: str | None = None  # file di debug in /config, scritto a ogni passo
 
@@ -127,11 +130,15 @@ async def webhook_call(hass: HomeAssistant, webhook_id: str, request: web.Reques
     call_id = str(data.get("uuid", "")).strip()
     caller = str(data.get("caller", "")).strip()
     dest = str(data.get("dest", "")).strip()
+    origin = str(data.get("origin", "")).strip()
     if call_id:
         remember_call(hass, call_id, caller)
         if dest:
             # Destinatario della trascrizione, indicato da chi ha mandato SPAM:NUMERO
             hass.data.setdefault(DOMAIN, {}).setdefault(DEST_KEY, {})[call_id] = dest
+        if origin:
+            # "transfer" se la chiamata è passata dal 333, altrimenti "spam"
+            hass.data.setdefault(DOMAIN, {}).setdefault(ORIGIN_KEY, {})[call_id] = origin
     entries = hass.config_entries.async_entries(DOMAIN)
     options = entries[0].options if entries else {}
     mode = options.get(OPT_AFTER_MUSIC, DEFAULT_AFTER_MUSIC)
@@ -184,8 +191,9 @@ async def handle_connection(
         pump = asyncio.create_task(pump_audio(reader, queue, ended))
         # Invio continuo ad Asterisk (silenzio o frasi), altrimenti chiude dopo 2 secondi
         send_task = asyncio.create_task(sender(writer, out_queue, ended))
+        origin = hass.data.get(DOMAIN, {}).get(ORIGIN_KEY, {}).pop(call_id, "")
         try:
-            await _scenario(hass, entry, out_queue, queue, ended, call_id, caller)
+            await _scenario(hass, entry, out_queue, queue, ended, call_id, caller, origin)
         finally:
             ended.set()
             send_task.cancel()
@@ -523,6 +531,7 @@ async def _scenario(
     ended: asyncio.Event,
     call_id: str,
     caller: str,
+    origin: str = "",
 ) -> None:
     opts = entry.options
 
@@ -530,6 +539,9 @@ async def _scenario(
         _mark(call_id, label)
 
     phrase_1 = _text(opts, OPT_PHRASE_1)
+    if origin == ORIGIN_TRANSFER:
+        # Chiamata passata dal 333: se è impostata, usa la sua frase iniziale
+        phrase_1 = _text(opts, OPT_PHRASE_TRANSFER) or phrase_1
     if phrase_1:
         mark("frase 1 inizio")
         await _say(out_queue, phrase_1, opts, ended)

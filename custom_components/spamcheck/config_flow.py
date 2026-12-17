@@ -43,6 +43,7 @@ from .const import (
     OPT_NOTIFY_EXTENSIONS,
     OPT_PHRASE_1,
     OPT_PHRASE_2,
+    OPT_PHRASE_TRANSFER,
     OPT_PIPER_HOST,
     OPT_PIPER_PORT,
     OPT_PIPER_VOICE,
@@ -83,6 +84,7 @@ def _options_schema(options: dict[str, Any], voices: list[str]) -> vol.Schema:
         {
             vol.Optional(OPT_AUTO_ANSWER, default=d(OPT_AUTO_ANSWER, False)): bool,
             vol.Optional(OPT_PHRASE_1, description={"suggested_value": d(OPT_PHRASE_1, "")}): selector.TextSelector(),
+            vol.Optional(OPT_PHRASE_TRANSFER, description={"suggested_value": d(OPT_PHRASE_TRANSFER, "")}): selector.TextSelector(),
             vol.Optional(OPT_PIPER_HOST, default=d(OPT_PIPER_HOST, DEFAULT_HOST_HA)): str,
             vol.Optional(OPT_PIPER_PORT, default=d(OPT_PIPER_PORT, DEFAULT_PIPER_PORT)): int,
             vol.Optional(OPT_PIPER_VOICE, description={"suggested_value": d(OPT_PIPER_VOICE, "")}): voice_field,
