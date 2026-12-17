@@ -151,6 +151,10 @@ class SpamCheckPanel extends HTMLElement {
     musicLabel.appendChild(this._afterMusic);
     form.appendChild(musicLabel);
 
+    this._phrase1 = this._textField(form, "Frase 1 (chiamate da SPAM:numero o dirette)");
+    this._phraseTransfer = this._textField(form, "Frase 1 per chiamate passate dal 333 (vuota = frase 1)");
+    this._phrase2 = this._textField(form, "Frase 2 (dopo l'ascolto)");
+
     const actions = el("div", "actions");
     this._save = el("button", "save", "Salva");
     this._save.addEventListener("click", () => this._saveSettings());
@@ -163,12 +167,31 @@ class SpamCheckPanel extends HTMLElement {
     return card;
   }
 
+  _textField(form, labelText) {
+    const label = el("label");
+    label.appendChild(el("span", null, labelText));
+    const area = document.createElement("textarea");
+    area.rows = 2;
+    area.style.font = "inherit";
+    area.style.padding = "8px";
+    area.style.borderRadius = "8px";
+    area.style.border = "1px solid var(--divider-color)";
+    area.style.background = "var(--card-background-color)";
+    area.style.color = "inherit";
+    label.appendChild(area);
+    form.appendChild(label);
+    return area;
+  }
+
   _fillSettings() {
     if (!this._settings) return;
     this._version.textContent = `v${this._settings.version || ""}`;
     this._delay.value = String(this._settings.hangup_delay);
     this._delayValue.textContent = `${this._settings.hangup_delay} s`;
     this._afterMusic.value = this._settings.after_music;
+    this._phrase1.value = this._settings.phrase_1 || "";
+    this._phraseTransfer.value = this._settings.phrase_transfer || "";
+    this._phrase2.value = this._settings.phrase_2 || "";
   }
 
   async _loadSettings() {
@@ -189,16 +212,15 @@ class SpamCheckPanel extends HTMLElement {
     this._status.classList.remove("error");
     this._status.textContent = "Salvataggio…";
     try {
-      await this._hass.callWS({
-        type: "spamcheck/settings/set",
+      const values = {
         hangup_delay: Number(this._delay.value),
         after_music: this._afterMusic.value,
-      });
-      this._settings = {
-        ...this._settings,
-        hangup_delay: Number(this._delay.value),
-        after_music: this._afterMusic.value,
+        phrase_1: this._phrase1.value.trim(),
+        phrase_transfer: this._phraseTransfer.value.trim(),
+        phrase_2: this._phrase2.value.trim(),
       };
+      await this._hass.callWS({ type: "spamcheck/settings/set", ...values });
+      this._settings = { ...this._settings, ...values };
       this._status.textContent = "Salvato";
     } catch (err) {
       this._status.textContent = `Errore: ${err && err.message ? err.message : err}`;

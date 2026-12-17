@@ -38,6 +38,9 @@ from .const import (
     OPT_AFTER_MUSIC,
     OPT_AUTO_ANSWER,
     OPT_HANGUP_DELAY,
+    OPT_PHRASE_1,
+    OPT_PHRASE_2,
+    OPT_PHRASE_TRANSFER,
     SERVICE_ANSWER,
     SERVICE_HANGUP,
     SERVICE_PLAY,
@@ -76,6 +79,9 @@ def ws_get_settings(hass: HomeAssistant, connection, msg) -> None:
             "version": INTEGRATION_VERSION,
             "hangup_delay": options.get(OPT_HANGUP_DELAY, DEFAULT_HANGUP_DELAY),
             "after_music": options.get(OPT_AFTER_MUSIC, DEFAULT_AFTER_MUSIC),
+            "phrase_1": options.get(OPT_PHRASE_1, ""),
+            "phrase_transfer": options.get(OPT_PHRASE_TRANSFER, ""),
+            "phrase_2": options.get(OPT_PHRASE_2, ""),
         },
     )
 
@@ -88,6 +94,9 @@ def ws_get_settings(hass: HomeAssistant, connection, msg) -> None:
             vol.Coerce(int), vol.Range(min=0, max=MAX_HANGUP_DELAY)
         ),
         vol.Optional("after_music"): vol.In([AFTER_MUSIC_HANGUP, AFTER_MUSIC_VOICEMAIL]),
+        vol.Optional("phrase_1"): str,
+        vol.Optional("phrase_transfer"): str,
+        vol.Optional("phrase_2"): str,
     }
 )
 @callback
@@ -99,7 +108,9 @@ def ws_set_settings(hass: HomeAssistant, connection, msg) -> None:
         connection.send_error(msg["id"], "not_configured", str(err))
         return
     changes = {
-        key: msg[key] for key in (OPT_HANGUP_DELAY, OPT_AFTER_MUSIC) if key in msg
+        key: msg[key]
+        for key in (OPT_HANGUP_DELAY, OPT_AFTER_MUSIC, OPT_PHRASE_1, OPT_PHRASE_TRANSFER, OPT_PHRASE_2)
+        if key in msg
     }
     hass.config_entries.async_update_entry(entry, options={**entry.options, **changes})
     connection.send_result(msg["id"], {"ok": True})
