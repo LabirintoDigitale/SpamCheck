@@ -87,6 +87,8 @@ PENDING_KEY = f"{DOMAIN}_pending"
 DEST_KEY = "dest_by_call"
 ORIGIN_KEY = "origin_by_call"  # come è arrivata la chiamata: da SPAM:numero o dal 333
 _CALL_START: dict[str, float] = {}
+_INTERRUPTS: dict[str, asyncio.Queue[str]] = {}  # chiamate in musica che accettano un messaggio
+_INTERRUPTED: set[str] = set()  # chiamate interrotte da un messaggio: vanno in segreteria
 _DEBUG_PATH: str | None = None  # file di debug in /config, scritto a ogni passo
 
 
@@ -133,6 +135,15 @@ async def webhook_call(hass: HomeAssistant, webhook_id: str, request: web.Reques
     caller = str(data.get("caller", "")).strip()
     dest = str(data.get("dest", "")).strip()
     origin = str(data.get("origin", "")).strip()
+    if str(data.get("fine", "")).strip() == "1":
+        # Chiamata terminata: segreteria se è stata interrotta da un messaggio
+        if call_id in _INTERRUPTED:
+            _INTERRUPTED.discard(call_id)
+            return web.Response(text=AFTER_MUSIC_VOICEMAIL)
+        entries = hass.config_entries.async_entries(DOMAIN)
+        options = entries[0].options if entries else {}
+        mode = options.get(OPT_AFTER_MUSIC, DEFAULT_AFTER_MUSIC)
+        return web.Response(text=mode if mode == AFTER_MUSIC_VOICEMAIL else "hangup")
     if call_id:
         remember_call(hass, call_id, caller)
         if dest:
@@ -162,6 +173,9 @@ async def webhook_message(hass: HomeAssistant, webhook_id: str, request: web.Req
     entries = hass.config_entries.async_entries(DOMAIN)
     if entries:
         await _notify_extensions(hass, entries[0], "messaggio", sender, text, kind="messaggio")
+    if _INTERRUPTS:
+        call_id = list(_INTERRUPTS)[-1]  # la chiamata in musica più recente
+        _INTERRUPTS[call_id].put_nowait(text)
     return web.Response(text="ok")
 
 
@@ -588,22 +602,48 @@ async def _scenario(
         f"prima della musica: chiamata {'chiusa' if ended.is_set() else 'attiva'}, "
         f"file {'impostato' if path else 'non impostato'}"
     )
-    # Il conto alla rovescia parte dall'inizio della musica: allo scadere la musica si ferma
+    # Il conto alla rovescia parte dall'inizio della musica. Durante la musica e l'attesa
+    # un messaggio ricevuto interrompe la chiamata: Piper legge il testo e va in segreteria.
     started = time.monotonic()
+    deadline = started + hangup_delay
+    interrupts: asyncio.Queue[str] = asyncio.Queue()
+    _INTERRUPTS[call_id] = interrupts
+    music: asyncio.Task | None = None
     if path and not ended.is_set():
         mark("file audio inizio")
         music = asyncio.create_task(_play_file(out_queue, path, ended))
-        done, _ = await asyncio.wait({music}, timeout=hangup_delay)
-        if done:
-            music.result()
-            mark("file audio fine")
-        else:
-            music.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await music
-            mark(f"musica interrotta allo scadere di {hangup_delay} s")
-
-    remaining = hangup_delay - (time.monotonic() - started)
-    if remaining > 0:
-        mark(f"riaggancio previsto tra {remaining:.0f} s")
-        await asyncio.sleep(remaining)
+    text: str | None = None
+    try:
+        while not ended.is_set():
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
+            getter = asyncio.create_task(interrupts.get())
+            waiting: set[asyncio.Future] = {getter}
+            if music is not None and not music.done():
+                waiting.add(music)
+            done, _ = await asyncio.wait(waiting, timeout=left, return_when=asyncio.FIRST_COMPLETED)
+            if getter in done:
+                text = getter.result()
+                break
+            getter.cancel()
+            if not done:
+                break  # tempo scaduto
+            if music is not None and music.done():
+                music.result()
+                mark("file audio fine")
+                music = None
+    finally:
+        _INTERRUPTS.pop(call_id, None)
+    if music is not None and not music.done():
+        music.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await music
+        mark(f"musica interrotta allo scadere di {hangup_delay} s")
+    if text is not None and not ended.is_set():
+        mark(f"messaggio ricevuto, lo leggo e vado in segreteria: {text[:60]!r}")
+        _INTERRUPTED.add(call_id)
+        await _say(out_queue, text, opts, ended)
+        return
+    if not ended.is_set():
+        mark("riaggancio")
