@@ -1,5 +1,9 @@
 # SpamCheck
 
+<p align="center">
+  <img src="brand/icon.png" alt="SpamCheck" width="160">
+</p>
+
 Integrazione per Home Assistant (installabile da HACS) che riceve dalla centralina Asterisk le chiamate inoltrate, le segnala in Home Assistant e permette di rispondere, riprodurre un audio o chiuderle tramite servizi.
 
 ## Installazione da HACS
