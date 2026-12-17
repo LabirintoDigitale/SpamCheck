@@ -154,6 +154,7 @@ class SpamCheckPanel extends HTMLElement {
     this._phrase1 = this._textField(form, "Frase 1 (chiamate da SPAM:numero o dirette)");
     this._phraseTransfer = this._textField(form, "Frase 1 per chiamate passate dal 333 (vuota = frase 1)");
     this._phrase2 = this._textField(form, "Frase 2 (dopo l'ascolto)");
+    this._mp3 = this._textField(form, "File MP3 da riprodurre (percorso, vuoto = nessuno)", 1);
 
     const actions = el("div", "actions");
     this._save = el("button", "save", "Salva");
@@ -167,11 +168,11 @@ class SpamCheckPanel extends HTMLElement {
     return card;
   }
 
-  _textField(form, labelText) {
+  _textField(form, labelText, rows = 2) {
     const label = el("label");
     label.appendChild(el("span", null, labelText));
     const area = document.createElement("textarea");
-    area.rows = 2;
+    area.rows = rows;
     area.style.font = "inherit";
     area.style.padding = "8px";
     area.style.borderRadius = "8px";
@@ -192,6 +193,7 @@ class SpamCheckPanel extends HTMLElement {
     this._phrase1.value = this._settings.phrase_1 || "";
     this._phraseTransfer.value = this._settings.phrase_transfer || "";
     this._phrase2.value = this._settings.phrase_2 || "";
+    this._mp3.value = this._settings.mp3_path || "";
   }
 
   async _loadSettings() {
@@ -218,6 +220,7 @@ class SpamCheckPanel extends HTMLElement {
         phrase_1: this._phrase1.value.trim(),
         phrase_transfer: this._phraseTransfer.value.trim(),
         phrase_2: this._phrase2.value.trim(),
+        mp3_path: this._mp3.value.trim(),
       };
       await this._hass.callWS({ type: "spamcheck/settings/set", ...values });
       this._settings = { ...this._settings, ...values };
