@@ -10,6 +10,7 @@ Flusso:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import struct
 import time
@@ -556,15 +557,27 @@ async def _scenario(
     )
 
     path = _mp3_path(opts)
+    hangup_delay = int(opts.get(OPT_HANGUP_DELAY, DEFAULT_HANGUP_DELAY))
     mark(
         f"prima della musica: chiamata {'chiusa' if ended.is_set() else 'attiva'}, "
         f"file {'impostato' if path else 'non impostato'}"
     )
+    # Il conto alla rovescia parte dall'inizio della musica: allo scadere la musica si ferma
+    started = time.monotonic()
     if path and not ended.is_set():
         mark("file audio inizio")
-        await _play_file(out_queue, path, ended)
-        mark("file audio fine")
+        music = asyncio.create_task(_play_file(out_queue, path, ended))
+        done, _ = await asyncio.wait({music}, timeout=hangup_delay)
+        if done:
+            music.result()
+            mark("file audio fine")
+        else:
+            music.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await music
+            mark(f"musica interrotta allo scadere di {hangup_delay} s")
 
-    hangup_delay = int(opts.get(OPT_HANGUP_DELAY, DEFAULT_HANGUP_DELAY))
-    mark(f"riaggancio previsto tra {hangup_delay} s")
-    await asyncio.sleep(hangup_delay)
+    remaining = hangup_delay - (time.monotonic() - started)
+    if remaining > 0:
+        mark(f"riaggancio previsto tra {remaining:.0f} s")
+        await asyncio.sleep(remaining)
