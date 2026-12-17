@@ -312,6 +312,9 @@ async def _listen(
     async def send_piece(segment: SttStream, number: int) -> str:
         mark(f"pezzo {number} inviato a Whisper ({segment.chunks} blocchi)")
         text = (await segment.finish()).strip()
+        if is_noise_transcript(text):
+            mark(f"pezzo {number} scartato: trascrizione non valida ({len(text)} caratteri)")
+            return ""
         mark(f"pezzo {number} trascritto: {len(text)} caratteri")
         return text
 
@@ -363,6 +366,24 @@ async def _listen(
     finally:
         if stt is not None:
             await stt.close()
+
+
+# Frasi che Whisper inventa su rumore o silenzio (si vedono nei log dell'add-on).
+_WHISPER_NOISE_PHRASES = (
+    "sottotitoli",
+    "qtss",
+    "revisione a cura",
+    "amara.org",
+    "grazie per la visione",
+)
+
+
+def is_noise_transcript(text: str) -> bool:
+    """True se la trascrizione è vuota o è una frase tipica del rumore inventata da Whisper."""
+    cleaned = text.lower().strip(" .…,!?")
+    if not cleaned:
+        return True
+    return any(phrase in cleaned for phrase in _WHISPER_NOISE_PHRASES)
 
 
 def _parse_extensions(raw: str | None) -> list[tuple[str, str]]:
