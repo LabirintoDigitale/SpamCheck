@@ -42,10 +42,12 @@ const STYLE = `
   .empty { padding: 24px 16px; color: #5fdcff; opacity: .8; }
   .settings { padding: 16px; display: grid; gap: 14px; }
   .settings textarea, .settings input[type=number], .settings select {
-    width: 100%; box-sizing: border-box; font: inherit; padding: 8px 10px; border-radius: 8px;
-    border: 1px solid rgba(0,229,255,.35); background: #061018; color: #d6faff; outline: none;
+    box-sizing: border-box; font: inherit; padding: 8px 10px; border-radius: 8px;
+    border: 1px solid #2de0a5; background: #2b3038; color: #e8fff8; outline: none;
   }
-  .settings textarea { resize: vertical; }
+  .settings textarea { width: 50%; min-width: 260px; resize: vertical; }
+  .settings select { width: 100%; }
+  .settings input[type=number] { width: 96px; }
   .settings input:focus, .settings textarea:focus, .settings select:focus {
     border-color: #00e5ff; box-shadow: 0 0 10px rgba(0,229,255,.35);
   }
@@ -263,10 +265,12 @@ class SpamCheckPanel extends HTMLElement {
 
     const normalDelayLabel = el("label");
     normalDelayLabel.appendChild(el("span", null, "Secondi di squillo prima di passare a SpamCheck"));
+    normalDelayLabel.appendChild(el("span", "hint", "Poi usa la Frase 1 per chiamate dal 333."));
     this._normalDelay = document.createElement("input");
     this._normalDelay.type = "number";
     this._normalDelay.min = "5";
     this._normalDelay.max = "120";
+    this._normalDelay.maxLength = 3;
     this._normalDelay.step = "1";
     normalDelayLabel.appendChild(this._normalDelay);
     form.appendChild(normalDelayLabel);
@@ -274,7 +278,6 @@ class SpamCheckPanel extends HTMLElement {
     this._phrase1 = this._textField(form, "Frase 1", "Detta per prima nelle chiamate da SPAM:numero o dirette.");
     this._phraseTransfer = this._textField(form, "Frase 1 per chiamate dal 333", "Vuota = usa la Frase 1.");
     this._phrase2 = this._textField(form, "Frase 2", "Detta dopo l'ascolto del chiamante.");
-    this._mp3 = this._textField(form, "File MP3 (percorso)", "Vuoto = usa il file scelto dai Media qui sotto, se presente.", 1);
 
     // Selettore dei file dei Media di Home Assistant, come prima
     const mediaLabel = el("label");
@@ -306,12 +309,6 @@ class SpamCheckPanel extends HTMLElement {
     if (hint) label.appendChild(el("span", "hint", hint));
     const area = document.createElement("textarea");
     area.rows = rows;
-    area.style.font = "inherit";
-    area.style.padding = "8px";
-    area.style.borderRadius = "8px";
-    area.style.border = "1px solid var(--divider-color)";
-    area.style.background = "var(--card-background-color)";
-    area.style.color = "inherit";
     label.appendChild(area);
     form.appendChild(label);
     return area;
@@ -328,7 +325,6 @@ class SpamCheckPanel extends HTMLElement {
     this._phrase1.value = this._settings.phrase_1 || "";
     this._phraseTransfer.value = this._settings.phrase_transfer || "";
     this._phrase2.value = this._settings.phrase_2 || "";
-    this._mp3.value = this._settings.mp3_path || "";
     this._mediaValue = this._settings.mp3_media || {};
     if (this._mediaPicker) {
       this._mediaPicker.value = this._mediaValue;
@@ -361,7 +357,6 @@ class SpamCheckPanel extends HTMLElement {
         phrase_1: this._phrase1.value.trim(),
         phrase_transfer: this._phraseTransfer.value.trim(),
         phrase_2: this._phrase2.value.trim(),
-        mp3_path: this._mp3.value.trim(),
         mp3_media: this._mediaValue || {},
       };
       await this._hass.callWS({ type: "spamcheck/settings/set", ...values });
