@@ -639,10 +639,13 @@ async def _scenario(
         music.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await music
-        mark(f"musica interrotta allo scadere di {hangup_delay} s")
+        mark("musica fermata")
     if text is not None and not ended.is_set():
         mark(f"messaggio ricevuto, lo leggo e vado in segreteria: {text[:60]!r}")
         _INTERRUPTED.add(call_id)
+        # La musica è già in coda, pronta da suonare: la svuoto, altrimenti continua
+        while not out_queue.empty():
+            out_queue.get_nowait()
         await _say(out_queue, text, opts, ended)
         return
     if not ended.is_set():
