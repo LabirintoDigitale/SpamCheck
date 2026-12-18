@@ -46,6 +46,27 @@ const AFTER_MUSIC_OPTIONS = [
   ["voicemail", "Invia alla segreteria"],
 ];
 
+// Per ogni numero: quante chiamate erano già state viste (salvate nel browser).
+const SEEN_KEY = "spamcheck_visti";
+
+function seenMap() {
+  try {
+    return JSON.parse(localStorage.getItem(SEEN_KEY) || "{}");
+  } catch (err) {
+    return {};
+  }
+}
+
+function markSeen(numero, count) {
+  const map = seenMap();
+  map[numero] = count;
+  try {
+    localStorage.setItem(SEEN_KEY, JSON.stringify(map));
+  } catch (err) {
+    // memoria del browser piena o disabilitata: il badge resta com'è
+  }
+}
+
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -254,12 +275,15 @@ class SpamCheckPanel extends HTMLElement {
 
   _numbers() {
     const states = this._hass ? this._hass.states : {};
+    const seen = seenMap();
     return Object.values(states)
       .filter((s) => s.attributes && typeof s.attributes.numero === "string" && Array.isArray(s.attributes.chiamate))
       .map((s) => ({
         numero: s.attributes.numero,
         nome: s.attributes.nome || "",
         count: Number(s.state) || 0,
+        // messaggi arrivati dopo l'ultima volta che hai aperto questo numero
+        nuovi: Math.max(0, (Number(s.state) || 0) - (seen[s.attributes.numero] || 0)),
         ultimo: s.attributes.ultimo_messaggio || "",
         chiamate: s.attributes.chiamate,
       }))
@@ -273,6 +297,8 @@ class SpamCheckPanel extends HTMLElement {
       this._selected = numbers.length ? numbers[0].numero : null;
     }
     const selected = numbers.find((n) => n.numero === this._selected) || null;
+    // Il numero aperto è visto: i suoi messaggi non risultano più nuovi
+    if (selected) markSeen(selected.numero, selected.count);
 
     this._historyBox.textContent = "";
     if (!numbers.length) {
@@ -290,7 +316,7 @@ class SpamCheckPanel extends HTMLElement {
       left.appendChild(document.createTextNode(n.nome || n.numero));
       left.appendChild(el("span", "meta", n.nome ? `${n.numero} · ${n.ultimo || "(nessun testo riconosciuto)"}` : (n.ultimo || "(nessun testo riconosciuto)")));
       btn.appendChild(left);
-      btn.appendChild(el("span", "badge", n.count));
+      if (n.nuovi > 0) btn.appendChild(el("span", "badge", n.nuovi));
       btn.addEventListener("click", () => {
         this._selected = n.numero;
         this._renderHistory();
