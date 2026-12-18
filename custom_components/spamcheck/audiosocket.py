@@ -81,6 +81,7 @@ FRAME_SECONDS = 0.02  # durata di un frame audio ricevuto da Asterisk
 PREROLL_SECONDS = 1.0  # audio appena prima della soglia della voce, mandato a Whisper per non perdere l'inizio
 PLAY_TIMEOUT = 300  # limite di sicurezza per la riproduzione di una frase o di un file
 INITIAL_WAIT_SECONDS = 10  # attesa massima del primo suono
+LISTEN_GRACE_SECONDS = 3  # all'inizio dell'ascolto il silenzio non chiude la frase, per questi secondi
 PENDING_TTL = 60  # secondi di validità di una chiamata annunciata dal webhook
 PENDING_KEY = f"{DOMAIN}_pending"
 # Destinatario della trascrizione per chiamata (indicato da chi ha mandato SPAM:NUMERO)
@@ -363,7 +364,7 @@ async def _listen(
                 pcm8k = await asyncio.wait_for(queue.get(), 1)
             except asyncio.TimeoutError:
                 clock += 1.0
-                if clock - last_speech >= limit:
+                if clock >= LISTEN_GRACE_SECONDS and clock - last_speech >= limit:
                     break
                 continue
             clock += FRAME_SECONDS
@@ -400,7 +401,9 @@ async def _listen(
                 mark("pausa: invio il pezzo a Whisper")
                 segment, stt = stt, None
                 tasks.append(asyncio.create_task(send_piece(segment, len(tasks) + 1)))
-            if clock - last_speech >= (silence_limit if heard else INITIAL_WAIT_SECONDS):
+            if clock >= LISTEN_GRACE_SECONDS and clock - last_speech >= (
+                silence_limit if heard else INITIAL_WAIT_SECONDS
+            ):
                 break
         if stt is not None:
             mark("ascolto chiuso, invio l'ultimo pezzo")
