@@ -5,42 +5,71 @@
 
 const STYLE = `
   :host { display: block; height: 100%; box-sizing: border-box; }
-  .page { padding: 16px; color: var(--primary-text-color); font-family: var(--paper-font-body1_-_font-family, sans-serif); }
+  .page {
+    min-height: 100%; box-sizing: border-box; padding: 16px; color: #d6faff;
+    font-family: var(--paper-font-body1_-_font-family, sans-serif);
+    background: radial-gradient(ellipse at top, #0b2538 0%, #05080d 70%);
+  }
   .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 0 16px; }
-  h1 { font-size: 22px; font-weight: 400; margin: 0; }
-  .version { font-size: 13px; color: var(--secondary-text-color); margin-left: 8px; }
-  .gear { border: 0; background: none; cursor: pointer; color: var(--primary-text-color); padding: 8px; border-radius: 50%; display: flex; }
-  .gear:hover { background: var(--secondary-background-color); }
-  .gear.active { color: var(--primary-color); }
+  h1 { font-size: 22px; font-weight: 300; letter-spacing: .06em; text-transform: uppercase; margin: 0; color: #7ff6ff; text-shadow: 0 0 8px rgba(0,229,255,.6); }
+  .version { font-family: ui-monospace, monospace; font-size: 12px; color: #5fdcff; margin-left: 8px; opacity: .8; }
+  .gear { border: 1px solid rgba(0,229,255,.4); background: rgba(0,229,255,.08); cursor: pointer; color: #5fdcff; padding: 8px; border-radius: 50%; display: flex; box-shadow: 0 0 10px rgba(0,229,255,.25); }
+  .gear:hover { background: rgba(0,229,255,.2); }
+  .gear.active { color: #001018; background: #00e5ff; }
   .grid { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: 16px; }
   @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
-  .card { background: var(--card-background-color, #fff); border-radius: 12px; box-shadow: var(--ha-card-box-shadow, none); overflow: hidden; margin-bottom: 16px; }
-  .card h2 { font-size: 16px; font-weight: 500; margin: 0; padding: 14px 16px; border-bottom: 1px solid var(--divider-color); }
-  .num { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 12px 16px; border: 0; background: none; color: inherit; cursor: pointer; text-align: left; border-bottom: 1px solid var(--divider-color); font: inherit; }
-  .num:hover { background: var(--secondary-background-color); }
-  .num.active { background: var(--primary-color); color: var(--text-primary-color, #fff); }
-  .num .meta { font-size: 12px; opacity: 0.75; display: block; margin-top: 2px; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .badge { min-width: 26px; text-align: center; padding: 2px 8px; border-radius: 12px; background: var(--secondary-background-color); font-size: 13px; }
-  .num.active .badge { background: rgba(255,255,255,0.25); }
+  .card {
+    background: rgba(6,16,26,.85); border: 1px solid rgba(0,229,255,.35); border-radius: 12px;
+    box-shadow: 0 0 18px rgba(0,229,255,.15), inset 0 0 24px rgba(0,229,255,.04); overflow: hidden; margin-bottom: 16px;
+  }
+  .card h2 {
+    font-size: 13px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; margin: 0;
+    padding: 14px 16px; border-bottom: 1px solid rgba(0,229,255,.25); color: #7ff6ff;
+  }
+  .num {
+    display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 12px 16px;
+    border: 0; border-bottom: 1px solid rgba(0,229,255,.15); background: none; color: #d6faff; cursor: pointer;
+    text-align: left; font: inherit; border-left: 3px solid transparent;
+  }
+  .num:hover { background: rgba(0,229,255,.06); }
+  .num.active { background: rgba(0,229,255,.14); border-left-color: #00e5ff; box-shadow: inset 0 0 14px rgba(0,229,255,.12); }
+  .num .meta { font-size: 12px; opacity: .65; display: block; margin-top: 2px; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge { min-width: 26px; text-align: center; padding: 2px 8px; border-radius: 12px; background: #00e5ff; color: #001018; font-family: ui-monospace, monospace; font-size: 12px; font-weight: 600; box-shadow: 0 0 8px rgba(0,229,255,.6); }
   table { width: 100%; border-collapse: collapse; font-size: 14px; }
-  th, td { text-align: left; padding: 10px 16px; border-bottom: 1px solid var(--divider-color); vertical-align: top; }
-  th { font-weight: 500; color: var(--secondary-text-color); font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
-  td.when { white-space: nowrap; color: var(--secondary-text-color); width: 1%; }
-  .empty { padding: 24px 16px; color: var(--secondary-text-color); }
+  th, td { text-align: left; padding: 10px 16px; border-bottom: 1px solid rgba(0,229,255,.12); vertical-align: top; }
+  th { font-weight: 500; color: #5fdcff; font-size: 11px; text-transform: uppercase; letter-spacing: .12em; }
+  td.when { white-space: nowrap; color: #8fe9f7; width: 1%; font-family: ui-monospace, monospace; font-size: 13px; }
+  .empty { padding: 24px 16px; color: #5fdcff; opacity: .8; }
   .settings { padding: 16px; display: grid; gap: 14px; }
-  .settings textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 8px; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: inherit; resize: vertical; }
-  .settings label > span:first-child { font-weight: 500; }
+  .settings textarea, .settings input[type=number], .settings select {
+    width: 100%; box-sizing: border-box; font: inherit; padding: 8px 10px; border-radius: 8px;
+    border: 1px solid rgba(0,229,255,.35); background: #061018; color: #d6faff; outline: none;
+  }
+  .settings textarea { resize: vertical; }
+  .settings input:focus, .settings textarea:focus, .settings select:focus {
+    border-color: #00e5ff; box-shadow: 0 0 10px rgba(0,229,255,.35);
+  }
+  .settings label > span:first-child { font-weight: 500; color: #7ff6ff; font-size: 13px; letter-spacing: .04em; }
   .settings label { display: grid; gap: 6px; font-size: 14px; }
-  .settings .hint { font-size: 12px; color: var(--secondary-text-color); }
-  .settings input[type=range] { width: 100%; }
-  .settings select { padding: 8px; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: inherit; font: inherit; }
+  .settings label.toggle-row {
+    display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 10px 12px; border: 1px solid rgba(0,229,255,.25); border-radius: 10px; background: rgba(0,229,255,.04);
+  }
+  .settings label.toggle-row > span { font-weight: 500; color: #d6faff; font-size: 14px; letter-spacing: normal; }
+  .settings input[type=checkbox] { width: 20px; height: 20px; margin: 0; accent-color: #00e5ff; cursor: pointer; flex: none; }
+  .settings .hint { font-size: 12px; color: #5fdcff; opacity: .7; }
+  .settings input[type=range] { width: 100%; accent-color: #00e5ff; }
   .actions { display: flex; align-items: center; gap: 12px; }
-  .save { padding: 8px 16px; border: 0; border-radius: 8px; background: var(--primary-color); color: var(--text-primary-color, #fff); cursor: pointer; font: inherit; }
-  .status { font-size: 13px; color: var(--secondary-text-color); }
-  .error { color: var(--error-color, #b00020); }
+  .save {
+    padding: 8px 18px; border-radius: 8px; border: 1px solid #00e5ff; background: rgba(0,229,255,.12);
+    color: #7ff6ff; cursor: pointer; font: inherit; letter-spacing: .08em; text-transform: uppercase;
+    box-shadow: 0 0 12px rgba(0,229,255,.3);
+  }
+  .save:hover { background: #00e5ff; color: #001018; }
+  .status { font-size: 13px; color: #5fdcff; opacity: .8; }
+  .error { color: #ff5d7a; }
   [hidden] { display: none !important; }
 `;
-
 const AFTER_MUSIC_OPTIONS = [
   ["hangup", "Riaggancia"],
   ["voicemail", "Invia alla segreteria"],
@@ -225,11 +254,11 @@ class SpamCheckPanel extends HTMLElement {
     musicLabel.appendChild(this._afterMusic);
     form.appendChild(musicLabel);
 
-    const normalLabel = el("label");
+    const normalLabel = el("label", "toggle-row");
+    normalLabel.appendChild(el("span", null, "Manda a SpamCheck anche le chiamate normali che non rispondono"));
     this._normalToSpam = document.createElement("input");
     this._normalToSpam.type = "checkbox";
     normalLabel.appendChild(this._normalToSpam);
-    normalLabel.appendChild(el("span", null, " Manda a SpamCheck anche le chiamate normali che non rispondono"));
     form.appendChild(normalLabel);
 
     const normalDelayLabel = el("label");
