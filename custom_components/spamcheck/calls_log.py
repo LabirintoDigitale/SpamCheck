@@ -11,7 +11,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import storage
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN
+from .const import DEFAULT_NORMAL_DELAY, DOMAIN, OPT_NORMAL_DELAY, OPT_NORMAL_TO_SPAM
 
 STORE_KEY = "spamcheck_chiamate"
 STORE_VERSION = 1
@@ -52,7 +52,12 @@ async def webhook_log_call(hass: HomeAssistant, webhook_id: str, request: web.Re
         "destinazione": destinazione,
     }
     await hass.data[DOMAIN]["call_log"].async_add(entry)
-    return web.Response(text="ok")
+    # Risposta per il dialplan: secondi di squillo prima di passare a SpamCheck, o vuoto se disattivato
+    entries = hass.config_entries.async_entries(DOMAIN)
+    options = entries[0].options if entries else {}
+    if options.get(OPT_NORMAL_TO_SPAM):
+        return web.Response(text=str(int(options.get(OPT_NORMAL_DELAY, DEFAULT_NORMAL_DELAY))))
+    return web.Response(text="")
 
 
 @websocket_api.websocket_command({vol.Required("type"): "spamcheck/calls/list"})

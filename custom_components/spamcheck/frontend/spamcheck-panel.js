@@ -225,6 +225,23 @@ class SpamCheckPanel extends HTMLElement {
     musicLabel.appendChild(this._afterMusic);
     form.appendChild(musicLabel);
 
+    const normalLabel = el("label");
+    this._normalToSpam = document.createElement("input");
+    this._normalToSpam.type = "checkbox";
+    normalLabel.appendChild(this._normalToSpam);
+    normalLabel.appendChild(el("span", null, " Manda a SpamCheck anche le chiamate normali che non rispondono"));
+    form.appendChild(normalLabel);
+
+    const normalDelayLabel = el("label");
+    normalDelayLabel.appendChild(el("span", null, "Secondi di squillo prima di passare a SpamCheck"));
+    this._normalDelay = document.createElement("input");
+    this._normalDelay.type = "number";
+    this._normalDelay.min = "5";
+    this._normalDelay.max = "120";
+    this._normalDelay.step = "1";
+    normalDelayLabel.appendChild(this._normalDelay);
+    form.appendChild(normalDelayLabel);
+
     this._phrase1 = this._textField(form, "Frase 1", "Detta per prima nelle chiamate da SPAM:numero o dirette.");
     this._phraseTransfer = this._textField(form, "Frase 1 per chiamate dal 333", "Vuota = usa la Frase 1.");
     this._phrase2 = this._textField(form, "Frase 2", "Detta dopo l'ascolto del chiamante.");
@@ -277,6 +294,8 @@ class SpamCheckPanel extends HTMLElement {
     this._delay.value = String(this._settings.hangup_delay);
     this._delayValue.textContent = `${this._settings.hangup_delay} s`;
     this._afterMusic.value = this._settings.after_music;
+    this._normalToSpam.checked = !!this._settings.normal_to_spam;
+    this._normalDelay.value = String(this._settings.normal_delay ?? 25);
     this._phrase1.value = this._settings.phrase_1 || "";
     this._phraseTransfer.value = this._settings.phrase_transfer || "";
     this._phrase2.value = this._settings.phrase_2 || "";
@@ -308,6 +327,8 @@ class SpamCheckPanel extends HTMLElement {
       const values = {
         hangup_delay: Number(this._delay.value),
         after_music: this._afterMusic.value,
+        normal_to_spam: this._normalToSpam.checked,
+        normal_delay: Number(this._normalDelay.value),
         phrase_1: this._phrase1.value.trim(),
         phrase_transfer: this._phraseTransfer.value.trim(),
         phrase_2: this._phrase2.value.trim(),

@@ -32,6 +32,9 @@ OPT_MP3_MEDIA = "mp3_media"
 OPT_HANGUP_DELAY = "hangup_delay"
 # Dopo la musica: "hangup" riattacca, "voicemail" manda la chiamata alla segreteria
 OPT_AFTER_MUSIC = "after_music"
+# Chiamate normali che non rispondono: passano a SpamCheck dopo N secondi di squillo
+OPT_NORMAL_TO_SPAM = "normal_to_spam"
+OPT_NORMAL_DELAY = "normal_delay"
 AFTER_MUSIC_HANGUP = "hangup"
 AFTER_MUSIC_VOICEMAIL = "voicemail"
 # Interni (separati da virgola) che ricevono un SIP MESSAGE con il testo della chiamata.
@@ -49,6 +52,9 @@ DEFAULT_WHISPER_PORT = 10330
 DEFAULT_WHISPER_LANGUAGE = "it"
 DEFAULT_SILENCE_SECONDS = 2
 DEFAULT_HANGUP_DELAY = 5
+DEFAULT_NORMAL_DELAY = 25
+MIN_NORMAL_DELAY = 5
+MAX_NORMAL_DELAY = 120
 MAX_HANGUP_DELAY = 180
 DEFAULT_AFTER_MUSIC = "hangup"
 

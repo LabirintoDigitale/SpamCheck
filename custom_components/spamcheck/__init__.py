@@ -38,6 +38,11 @@ from .const import (
     OPT_AFTER_MUSIC,
     OPT_AUTO_ANSWER,
     OPT_HANGUP_DELAY,
+    OPT_NORMAL_DELAY,
+    OPT_NORMAL_TO_SPAM,
+    DEFAULT_NORMAL_DELAY,
+    MAX_NORMAL_DELAY,
+    MIN_NORMAL_DELAY,
     OPT_MP3_MEDIA,
     OPT_MP3_PATH,
     OPT_PHRASE_1,
@@ -83,6 +88,8 @@ def ws_get_settings(hass: HomeAssistant, connection, msg) -> None:
             "version": INTEGRATION_VERSION,
             "hangup_delay": options.get(OPT_HANGUP_DELAY, DEFAULT_HANGUP_DELAY),
             "after_music": options.get(OPT_AFTER_MUSIC, DEFAULT_AFTER_MUSIC),
+            "normal_to_spam": bool(options.get(OPT_NORMAL_TO_SPAM, False)),
+            "normal_delay": options.get(OPT_NORMAL_DELAY, DEFAULT_NORMAL_DELAY),
             "phrase_1": options.get(OPT_PHRASE_1, ""),
             "phrase_transfer": options.get(OPT_PHRASE_TRANSFER, ""),
             "phrase_2": options.get(OPT_PHRASE_2, ""),
@@ -100,6 +107,10 @@ def ws_get_settings(hass: HomeAssistant, connection, msg) -> None:
             vol.Coerce(int), vol.Range(min=0, max=MAX_HANGUP_DELAY)
         ),
         vol.Optional("after_music"): vol.In([AFTER_MUSIC_HANGUP, AFTER_MUSIC_VOICEMAIL]),
+        vol.Optional("normal_to_spam"): bool,
+        vol.Optional("normal_delay"): vol.All(
+            vol.Coerce(int), vol.Range(min=MIN_NORMAL_DELAY, max=MAX_NORMAL_DELAY)
+        ),
         vol.Optional("phrase_1"): str,
         vol.Optional("phrase_transfer"): str,
         vol.Optional("phrase_2"): str,
@@ -117,7 +128,7 @@ def ws_set_settings(hass: HomeAssistant, connection, msg) -> None:
         return
     changes = {
         key: msg[key]
-        for key in (OPT_HANGUP_DELAY, OPT_AFTER_MUSIC, OPT_PHRASE_1, OPT_PHRASE_TRANSFER, OPT_PHRASE_2, OPT_MP3_PATH, OPT_MP3_MEDIA)
+        for key in (OPT_HANGUP_DELAY, OPT_AFTER_MUSIC, OPT_NORMAL_TO_SPAM, OPT_NORMAL_DELAY, OPT_PHRASE_1, OPT_PHRASE_TRANSFER, OPT_PHRASE_2, OPT_MP3_PATH, OPT_MP3_MEDIA)
         if key in msg
     }
     hass.config_entries.async_update_entry(entry, options={**entry.options, **changes})
