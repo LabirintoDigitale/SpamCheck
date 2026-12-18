@@ -61,6 +61,7 @@ from .history import CallHistory
 
 PLATFORMS = [Platform.BUTTON, Platform.SENSOR, Platform.SELECT]
 PANEL_URL_PATH_JS = "/spamcheck_panel/spamcheck-panel.js"
+PANEL_URL_PATH_ICON = "/spamcheck_panel/spamcheck-icon.png"
 INTEGRATION_VERSION = json.loads(
     (Path(__file__).parent / "manifest.json").read_text(encoding="utf-8")
 ).get("version", "0")
@@ -296,7 +297,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                         PANEL_URL_PATH_JS,
                         str(Path(__file__).parent / "frontend" / "spamcheck-panel.js"),
                         False,
-                    )
+                    ),
+                    StaticPathConfig(
+                        PANEL_URL_PATH_ICON,
+                        str(Path(__file__).parent / "frontend" / "spamcheck-icon.png"),
+                        False,
+                    ),
                 ]
             )
             await panel_custom.async_register_panel(

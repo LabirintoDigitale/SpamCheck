@@ -196,7 +196,12 @@ class SpamCheckPanel extends HTMLElement {
     const top = el("div", "top");
     const title = el("div");
     title.style.display = "flex";
-    title.style.alignItems = "baseline";
+    title.style.alignItems = "center";
+    const logo = document.createElement("img");
+    logo.src = "/spamcheck_panel/spamcheck-icon.png";
+    logo.alt = "";
+    logo.style.cssText = "width:40px;height:40px;margin-right:12px;";
+    title.appendChild(logo);
     title.appendChild(el("h1", null, "SpamCheck: cronologia chiamate"));
     this._version = el("span", "version", "");
     title.appendChild(this._version);
