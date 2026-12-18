@@ -59,6 +59,8 @@ DEFAULT_AUDIOSOCKET_PORT = 9093
 WEBHOOK_ID = "spamcheck_call_k7x9q2"
 # Webhook per i messaggi inoltrati dal dialplan (SIP MESSAGE letti da Asterisk)
 WEBHOOK_MSG_ID = "spamcheck_msg_w7p3k1"
+# Webhook per le chiamate ricevute sul centralino (registrate dal dialplan)
+WEBHOOK_LOG_ID = "spamcheck_log_v3q8b5"
 
 # Evento HA emesso per ogni chiamata entrata in Stasis
 EVENT_CALL = "spamcheck_call"

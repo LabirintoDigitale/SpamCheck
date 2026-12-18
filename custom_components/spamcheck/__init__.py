@@ -47,8 +47,10 @@ from .const import (
     SERVICE_HANGUP,
     SERVICE_PLAY,
     WEBHOOK_ID,
+    WEBHOOK_LOG_ID,
     WEBHOOK_MSG_ID,
 )
+from .calls_log import CallLog, webhook_log_call, ws_list_calls
 from .scenario import register_audio_view, run_scenario
 from .history import CallHistory
 
@@ -246,7 +248,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             webhook_message,
             allowed_methods=["GET", "POST"],
         )
+        webhook.async_register(
+            hass,
+            DOMAIN,
+            "SpamCheck chiamate centralino",
+            WEBHOOK_LOG_ID,
+            webhook_log_call,
+            allowed_methods=["GET", "POST"],
+        )
         hass.data[DOMAIN]["webhook_registered"] = True
+    if "call_log" not in hass.data[DOMAIN]:
+        call_log = CallLog(hass)
+        await call_log.async_load()
+        hass.data[DOMAIN]["call_log"] = call_log
     server = await asyncio.start_server(
         lambda reader, writer: handle_connection(hass, entry, reader, writer),
         "0.0.0.0",
@@ -264,6 +278,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         try:
             websocket_api.async_register_command(hass, ws_get_settings)
             websocket_api.async_register_command(hass, ws_set_settings)
+            websocket_api.async_register_command(hass, ws_list_calls)
             await hass.http.async_register_static_paths(
                 [
                     StaticPathConfig(

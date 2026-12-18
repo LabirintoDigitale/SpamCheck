@@ -90,6 +90,7 @@ class SpamCheckPanel extends HTMLElement {
     this._hass = hass;
     if (this._mediaPicker) this._mediaPicker.hass = hass;
     if (!this._settings && !this._loading) this._loadSettings();
+    if (!this._calls && !this._callsLoading) this._loadCalls();
     this._renderHistory();
   }
 
@@ -100,6 +101,55 @@ class SpamCheckPanel extends HTMLElement {
   connectedCallback() {
     this._build();
     this._renderHistory();
+    // le chiamate del centralino si aggiornano ogni minuto
+    this._callsTimer = setInterval(() => this._loadCalls(), 60000);
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._callsTimer);
+  }
+
+  async _loadCalls() {
+    if (!this._hass || this._callsLoading) return;
+    this._callsLoading = true;
+    try {
+      const res = await this._hass.callWS({ type: "spamcheck/calls/list" });
+      this._calls = res.calls || [];
+    } catch (err) {
+      this._calls = this._calls || [];
+    } finally {
+      this._callsLoading = false;
+      this._renderHistory();
+    }
+  }
+
+  _appendCalls() {
+    const card = el("div", "card");
+    card.appendChild(el("h2", null, "Chiamate ricevute sul centralino"));
+    const calls = this._calls || [];
+    if (!calls.length) {
+      card.appendChild(el("div", "meta", "Nessuna chiamata registrata."));
+    } else {
+      const table = el("table");
+      const thead = el("thead");
+      const headRow = el("tr");
+      for (const label of ["Data", "Ora", "Numero", "Nome", "Destinazione"]) headRow.appendChild(el("th", null, label));
+      thead.appendChild(headRow);
+      table.appendChild(thead);
+      const tbody = el("tbody");
+      for (const c of calls) {
+        const tr = el("tr");
+        tr.appendChild(el("td", "when", c.data || ""));
+        tr.appendChild(el("td", "when", c.ora || ""));
+        tr.appendChild(el("td", null, c.numero || ""));
+        tr.appendChild(el("td", null, c.nome || ""));
+        tr.appendChild(el("td", null, c.destinazione || ""));
+        tbody.appendChild(tr);
+      }
+      table.appendChild(tbody);
+      card.appendChild(table);
+    }
+    this._historyBox.appendChild(card);
   }
 
   _build() {
@@ -303,6 +353,7 @@ class SpamCheckPanel extends HTMLElement {
     this._historyBox.textContent = "";
     if (!numbers.length) {
       this._historyBox.appendChild(el("div", "card empty", "Nessuna chiamata ancora registrata."));
+      this._appendCalls();
       return;
     }
 
@@ -349,6 +400,7 @@ class SpamCheckPanel extends HTMLElement {
     grid.appendChild(detailCard);
 
     this._historyBox.appendChild(grid);
+    this._appendCalls();
   }
 }
 
