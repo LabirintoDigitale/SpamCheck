@@ -161,6 +161,23 @@ async def tts_stream(
         await _close(writer)
 
 
+# Scala del volume come quella dei lettori: segue l'orecchio, non l'ampiezza.
+# 100 = volume originale, ogni punto in meno toglie 0,5 dB (20 -> -40 dB, appena
+# percettibile), 0 = silenzio.
+VOLUME_DB_RANGE = 50
+
+
+def _volume_args(volume: int) -> list[str]:
+    """Argomenti ffmpeg per il volume da 0 a 100 (lista vuota a 100)."""
+    volume = max(0, min(100, int(volume)))
+    if volume >= 100:
+        return []
+    if volume == 0:
+        return ["-af", "volume=0"]
+    db = -VOLUME_DB_RANGE * (100 - volume) / 100
+    return ["-af", f"volume={db:.1f}dB"]
+
+
 async def mp3_stream(
     path: str, sink: Callable[[bytes], Awaitable[None]], volume: int = 100
 ) -> int:
@@ -168,10 +185,7 @@ async def mp3_stream(
 
     `volume` è da 0 a 100 (100 = volume originale). Restituisce i byte prodotti.
     """
-    volume_args = []
-    if volume != 100:
-        # Il filtro volume di ffmpeg vuole un fattore lineare: 50 -> 0.50, 0 -> silenzio
-        volume_args = ["-af", f"volume={max(0, min(100, volume)) / 100:.2f}"]
+    volume_args = _volume_args(volume)
     proc = await asyncio.create_subprocess_exec(
         "ffmpeg",
         "-loglevel",
@@ -309,9 +323,7 @@ async def pcm_to_wav_8k(pcm: bytes, rate: int) -> bytes:
 
 async def mp3_to_wav_8k(path: str, volume: int = 100) -> bytes:
     """File mp3 -> WAV 8 kHz, formato usato da Asterisk. `volume` da 0 a 100."""
-    volume_args = []
-    if volume != 100:
-        volume_args = ["-af", f"volume={max(0, min(100, volume)) / 100:.2f}"]
+    volume_args = _volume_args(volume)
     return await _ffmpeg(
         ["-i", path, *volume_args, "-ar", "8000", "-ac", "1", "-f", "wav", "pipe:1"]
     )
