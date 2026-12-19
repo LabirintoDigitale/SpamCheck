@@ -173,7 +173,7 @@ class SpamCheckPanel extends HTMLElement {
         tr.appendChild(el("td", "when", c.data || ""));
         tr.appendChild(el("td", "when", c.ora || ""));
         tr.appendChild(el("td", null, c.numero || ""));
-        tr.appendChild(el("td", null, c.nome || ""));
+        tr.appendChild(el("td", null, c.rubrica || c.nome || ""));
         tr.appendChild(el("td", null, c.destinazione || ""));
         tbody.appendChild(tr);
       }

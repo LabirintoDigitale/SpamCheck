@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import voluptuous as vol
@@ -60,9 +61,46 @@ async def webhook_log_call(hass: HomeAssistant, webhook_id: str, request: web.Re
     return web.Response(text="")
 
 
+def _digits(number: str) -> str:
+    """Numero ridotto alle sole cifre locali, così +39 0437 34102 e +39043734102 coincidono."""
+    d = re.sub(r"\D", "", number or "")
+    if d.startswith("00"):
+        d = d[2:]
+    if d.startswith("39") and len(d) > 10:
+        d = d[2:]
+    return d.lstrip("0")
+
+
+def _phonebook_names(hass: HomeAssistant) -> dict[str, str]:
+    """Nomi della rubrica LD Contacts, indicizzati per numero (se l'integrazione c'è)."""
+    book = hass.data.get("ld_contacts")
+    names: dict[str, str] = {}
+    if book is None:
+        return names
+    for mine in book.contacts.values():
+        for contact in mine.values():
+            d = contact.get("data", {})
+            if d.get("name"):
+                name = str(d["name"])
+            else:
+                name = " ".join(str(x) for x in (d.get("given"), d.get("family")) if x)
+            if not name:
+                continue
+            for phone in d.get("phones", []):
+                if isinstance(phone, dict):
+                    key = _digits(phone.get("number", ""))
+                    if key and key not in names:
+                        names[key] = name
+    return names
+
+
 @websocket_api.websocket_command({vol.Required("type"): "spamcheck/calls/list"})
 @callback
 def ws_list_calls(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
-    """Le ultime chiamate ricevute sul centralino, dalla più recente."""
+    """Le ultime chiamate ricevute sul centralino, dalla più recente, con il nome dalla rubrica."""
     log: CallLog = hass.data[DOMAIN]["call_log"]
-    connection.send_result(msg["id"], {"calls": log.calls[:MAX_RETURNED]})
+    names = _phonebook_names(hass)
+    calls = []
+    for call in log.calls[:MAX_RETURNED]:
+        calls.append({**call, "rubrica": names.get(_digits(call.get("numero", "")), "")})
+    connection.send_result(msg["id"], {"calls": calls})
