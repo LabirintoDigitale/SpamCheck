@@ -300,9 +300,10 @@ async def _play_file(
         raise
     flush()
     _LOGGER.warning(
-        "SpamCheck: file audio in streaming: %d byte a 8 kHz (%.1f s)",
+        "SpamCheck: file audio in streaming: %d byte a 8 kHz (%.1f s), volume %d",
         produced,
         produced / 16000,
+        volume,
     )
     await _wait_drained(out_queue, ended)
     _LOGGER.warning("SpamCheck: riproduzione del file completata")
