@@ -307,9 +307,14 @@ async def pcm_to_wav_8k(pcm: bytes, rate: int) -> bytes:
     )
 
 
-async def mp3_to_wav_8k(path: str) -> bytes:
-    """File mp3 -> WAV 8 kHz, formato usato da Asterisk."""
-    return await _ffmpeg(["-i", path, "-ar", "8000", "-ac", "1", "-f", "wav", "pipe:1"])
+async def mp3_to_wav_8k(path: str, volume: int = 100) -> bytes:
+    """File mp3 -> WAV 8 kHz, formato usato da Asterisk. `volume` da 0 a 100."""
+    volume_args = []
+    if volume != 100:
+        volume_args = ["-af", f"volume={max(0, min(100, volume)) / 100:.2f}"]
+    return await _ffmpeg(
+        ["-i", path, *volume_args, "-ar", "8000", "-ac", "1", "-f", "wav", "pipe:1"]
+    )
 
 
 async def pcm_to_slin8k(pcm: bytes, rate: int) -> bytes:

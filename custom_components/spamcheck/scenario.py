@@ -29,6 +29,8 @@ from .const import (
     EVENT_TRANSCRIPT,
     OPT_HANGUP_DELAY,
     OPT_MP3_MEDIA,
+    OPT_MUSIC_VOLUME,
+    DEFAULT_MUSIC_VOLUME,
     OPT_MP3_PATH,
     OPT_PHRASE_1,
     OPT_PHRASE_2,
@@ -228,7 +230,7 @@ async def run_scenario(
             sound = mp3_path[len(ASTERISK_PREFIX):]
             await client.play_and_wait(channel_id, f"sound:{sound}")
         elif mp3_path:
-            wav = await mp3_to_wav_8k(mp3_path)
+            wav = await mp3_to_wav_8k(mp3_path, int(opts.get(OPT_MUSIC_VOLUME, DEFAULT_MUSIC_VOLUME)))
             url = _serve_audio(hass, wav)
             await client.play_and_wait(channel_id, url)
 
