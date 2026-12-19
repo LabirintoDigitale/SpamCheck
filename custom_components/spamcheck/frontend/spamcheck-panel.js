@@ -284,6 +284,18 @@ class SpamCheckPanel extends HTMLElement {
     this._phraseTransfer = this._textField(form, "Frase 1 per chiamate dal 333", "Vuota = usa la Frase 1.");
     this._phrase2 = this._textField(form, "Frase 2", "Detta dopo l'ascolto del chiamante.");
 
+    const volumeLabel = el("label");
+    volumeLabel.appendChild(el("span", null, "Volume della musica al telefono (0-100)"));
+    volumeLabel.appendChild(el("span", "hint", "100 = volume originale del file. 0 = silenzio."));
+    this._musicVolume = document.createElement("input");
+    this._musicVolume.type = "number";
+    this._musicVolume.min = "0";
+    this._musicVolume.max = "100";
+    this._musicVolume.maxLength = 3;
+    this._musicVolume.step = "1";
+    volumeLabel.appendChild(this._musicVolume);
+    form.appendChild(volumeLabel);
+
     // Selettore dei file dei Media di Home Assistant, come prima
     const mediaLabel = el("label");
     mediaLabel.appendChild(el("span", null, "File MP3 dai Media di Home Assistant"));
@@ -330,6 +342,7 @@ class SpamCheckPanel extends HTMLElement {
     this._phrase1.value = this._settings.phrase_1 || "";
     this._phraseTransfer.value = this._settings.phrase_transfer || "";
     this._phrase2.value = this._settings.phrase_2 || "";
+    this._musicVolume.value = String(this._settings.music_volume ?? 100);
     this._mediaValue = this._settings.mp3_media || {};
     if (this._mediaPicker) {
       this._mediaPicker.value = this._mediaValue;
@@ -363,6 +376,7 @@ class SpamCheckPanel extends HTMLElement {
         phrase_transfer: this._phraseTransfer.value.trim(),
         phrase_2: this._phrase2.value.trim(),
         mp3_media: this._mediaValue || {},
+        music_volume: Math.min(100, Math.max(0, Math.round(Number(this._musicVolume.value)))),
       };
       await this._hass.callWS({ type: "spamcheck/settings/set", ...values });
       this._settings = { ...this._settings, ...values };

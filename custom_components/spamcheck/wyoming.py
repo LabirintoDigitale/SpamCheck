@@ -161,17 +161,24 @@ async def tts_stream(
         await _close(writer)
 
 
-async def mp3_stream(path: str, sink: Callable[[bytes], Awaitable[None]]) -> int:
+async def mp3_stream(
+    path: str, sink: Callable[[bytes], Awaitable[None]], volume: int = 100
+) -> int:
     """Converte un file audio in PCM 8 kHz con ffmpeg e lo manda a `sink` mentre viene prodotto.
 
-    Restituisce i byte prodotti.
+    `volume` è da 0 a 100 (100 = volume originale). Restituisce i byte prodotti.
     """
+    volume_args = []
+    if volume != 100:
+        # Il filtro volume di ffmpeg vuole un fattore lineare: 50 -> 0.50, 0 -> silenzio
+        volume_args = ["-af", f"volume={max(0, min(100, volume)) / 100:.2f}"]
     proc = await asyncio.create_subprocess_exec(
         "ffmpeg",
         "-loglevel",
         "error",
         "-i",
         path,
+        *volume_args,
         "-ar",
         "8000",
         "-ac",

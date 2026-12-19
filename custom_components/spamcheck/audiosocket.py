@@ -55,6 +55,8 @@ from .const import (
     OPT_AFTER_MUSIC,
     OPT_HANGUP_DELAY,
     OPT_MP3_MEDIA,
+    OPT_MUSIC_VOLUME,
+    DEFAULT_MUSIC_VOLUME,
     OPT_NOTIFY_EXTENSIONS,
     OPT_MP3_PATH,
     OPT_PHRASE_1,
@@ -281,11 +283,13 @@ async def _say(
     _LOGGER.warning("SpamCheck: riproduzione della frase completata")
 
 
-async def _play_file(out_queue: asyncio.Queue[bytes], path: str, ended: asyncio.Event) -> None:
+async def _play_file(
+    out_queue: asyncio.Queue[bytes], path: str, ended: asyncio.Event, volume: int = 100
+) -> None:
     """Riproduce un file audio in streaming: ffmpeg lo converte mentre viene inviato."""
     sink, flush = _frame_sink(out_queue)
     try:
-        produced = await mp3_stream(path, sink)
+        produced = await mp3_stream(path, sink, volume)
     except BaseException as err:
         _LOGGER.warning(
             "SpamCheck: riproduzione file %s terminata con %s: %r",
@@ -614,7 +618,8 @@ async def _scenario(
     music: asyncio.Task | None = None
     if path and not ended.is_set():
         mark("file audio inizio")
-        music = asyncio.create_task(_play_file(out_queue, path, ended))
+        music_volume = int(opts.get(OPT_MUSIC_VOLUME, DEFAULT_MUSIC_VOLUME))
+        music = asyncio.create_task(_play_file(out_queue, path, ended, music_volume))
     text: str | None = None
     try:
         while not ended.is_set():

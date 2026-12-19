@@ -29,6 +29,11 @@ ORIGIN_TRANSFER = "transfer"  # valore di "origin" inviato dal dialplan per le c
 OPT_SILENCE_SECONDS = "silence_seconds"
 OPT_MP3_PATH = "mp3_path"
 OPT_MP3_MEDIA = "mp3_media"
+# Volume della musica sentita al telefono, da 0 a 100 (100 = volume originale del file)
+OPT_MUSIC_VOLUME = "music_volume"
+DEFAULT_MUSIC_VOLUME = 100
+MIN_MUSIC_VOLUME = 0
+MAX_MUSIC_VOLUME = 100
 OPT_HANGUP_DELAY = "hangup_delay"
 # Dopo la musica: "hangup" riattacca, "voicemail" manda la chiamata alla segreteria
 OPT_AFTER_MUSIC = "after_music"
