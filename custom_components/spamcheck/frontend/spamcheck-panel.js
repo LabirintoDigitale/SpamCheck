@@ -124,6 +124,7 @@ class SpamCheckPanel extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
     if (this._mediaPicker) this._mediaPicker.hass = hass;
+    if (this._todoPicker) this._todoPicker.hass = hass;
     if (!this._settings && !this._loading) this._loadSettings();
     if (!this._calls && !this._callsLoading) this._loadCalls();
     if (!this._notes && !this._notesLoading) this._loadNotes();
@@ -402,6 +403,20 @@ class SpamCheckPanel extends HTMLElement {
     form.appendChild(notesSilenceLabel);
     this._notesPhrase2 = this._textField(form, "Frase 2 Notes", "Detta prima di riagganciare. Vuota = usa la Frase 2.");
 
+    // Lista di attività di Home Assistant in cui inserire ogni nota trascritta
+    const todoLabel = el("label");
+    todoLabel.appendChild(el("span", null, "Lista di attività per le note"));
+    todoLabel.appendChild(el("span", "hint", "Ogni nota diventa un'attività in questa lista. Vuota = nessuna lista."));
+    this._todoPicker = document.createElement("ha-selector");
+    this._todoPicker.selector = { entity: { filter: { domain: "todo" } } };
+    this._todoPicker.label = "Lista di attività";
+    if (this._hass) this._todoPicker.hass = this._hass;
+    this._todoPicker.addEventListener("value-changed", (ev) => {
+      this._todoValue = ev.detail.value || "";
+    });
+    todoLabel.appendChild(this._todoPicker);
+    form.appendChild(todoLabel);
+
     const actions = el("div", "actions");
     this._save = el("button", "save", "Salva");
     this._save.addEventListener("click", () => this._saveSettings());
@@ -441,6 +456,8 @@ class SpamCheckPanel extends HTMLElement {
     this._notesPhrase1.value = this._settings.notes_phrase_1 || "";
     this._notesPhrase2.value = this._settings.notes_phrase_2 || "";
     this._notesSilence.value = String(this._settings.notes_silence ?? 3);
+    this._todoValue = this._settings.notes_todo || "";
+    if (this._todoPicker) this._todoPicker.value = this._todoValue;
     this._mediaValue = this._settings.mp3_media || {};
     if (this._mediaPicker) {
       this._mediaPicker.value = this._mediaValue;
@@ -479,6 +496,7 @@ class SpamCheckPanel extends HTMLElement {
         notes_phrase_1: this._notesPhrase1.value.trim(),
         notes_phrase_2: this._notesPhrase2.value.trim(),
         notes_silence: Math.min(30, Math.max(1, Math.round(Number(this._notesSilence.value) || 3))),
+        notes_todo: this._todoValue || "",
       };
       await this._hass.callWS({ type: "spamcheck/settings/set", ...values });
       this._settings = { ...this._settings, ...values };

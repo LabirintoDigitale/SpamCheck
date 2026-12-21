@@ -62,6 +62,7 @@ from .const import (
     OPT_NOTES_PHRASE_1,
     OPT_NOTES_PHRASE_2,
     OPT_NOTES_SILENCE,
+    OPT_NOTES_TODO,
     DEFAULT_NOTES_SILENCE,
     OPT_NOTIFY_EXTENSIONS,
     OPT_MP3_PATH,
@@ -78,7 +79,9 @@ from .const import (
     OPT_WHISPER_PORT,
 )
 from .rtp_capture import SPEECH_RMS, Upsampler2x, pcm_rms
-from .calls_log import _digits
+from homeassistant.util import dt as dt_util
+
+from .calls_log import _digits, _phonebook_names
 from .notes_log import NOTES_KEY
 from .wyoming import SttStream, mp3_stream, tts_stream
 
@@ -538,11 +541,40 @@ async def _deliver(
         notification_id=f"spamcheck_{call_id}",
     )
     if kind == "nota":
-        # Notes: nessun messaggio SIP agli interni, la nota resta nel pannello
+        # Notes: nessun messaggio SIP agli interni; la nota va nella lista di attività scelta
         hass.data.get(DOMAIN, {}).get(DEST_KEY, {}).pop(call_id, None)
         _mark(call_id, "Notes: messaggi interni non inviati")
+        await _add_note_todo(hass, entry, call_id, caller, text)
         return
     await _notify_extensions(hass, entry, call_id, caller, text, kind=kind)
+
+
+async def _add_note_todo(
+    hass: HomeAssistant, entry: ConfigEntry, call_id: str, caller: str, text: str
+) -> None:
+    """Inserisce la nota come attività nella lista scelta nelle impostazioni Notes."""
+    todo_entity = (entry.options.get(OPT_NOTES_TODO, "") or "").strip()
+    if not todo_entity or not text:
+        return
+    who = _phonebook_names(hass).get(_digits(caller), "")
+    who = f"{who} ({caller})" if who else (caller or "sconosciuto")
+    now = dt_util.as_local(dt_util.utcnow())
+    try:
+        await hass.services.async_call(
+            "todo",
+            "add_item",
+            {
+                "item": text,
+                "description": f"Nota da {who}, {now.strftime('%d/%m/%Y %H:%M')}",
+            },
+            target={"entity_id": todo_entity},
+            blocking=True,
+        )
+        _mark(call_id, f"Notes: nota aggiunta a {todo_entity}")
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning(
+            "SpamCheck: nota non aggiunta a %s: %s: %r", todo_entity, type(err).__name__, err
+        )
 
 
 # Cache delle frasi già sintetizzate: il testo è fisso, quindi Piper lavora una volta sola
