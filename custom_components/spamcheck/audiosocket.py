@@ -153,11 +153,15 @@ async def webhook_call(hass: HomeAssistant, webhook_id: str, request: web.Reques
     origin = str(data.get("origin", "")).strip()
     entries = hass.config_entries.async_entries(DOMAIN)
     if "jail_check" in data:
-        # Chiamata in arrivo: "reject", "spam" oppure vuoto se il numero non è bloccato
+        # Chiamata in arrivo: "reject" o "spam" se il numero è in JAIL, "notes" se è nella
+        # lista Notes (risposta subito, senza squillo), vuoto altrimenti. JAIL ha la precedenza.
         options = entries[0].options if entries else {}
-        action = jail_action(options, str(data.get("jail_check", "")))
+        caller_check = str(data.get("jail_check", ""))
+        action = jail_action(options, caller_check)
+        if not action and is_notes_caller(options, caller_check):
+            action = "notes"
         if action:
-            _LOGGER.warning("SpamCheck: JAIL %s chiama, azione %s", data.get("jail_check"), action)
+            _LOGGER.warning("SpamCheck: %s chiama, azione %s", caller_check, action)
         return web.Response(text=action)
     for key, add in (("jail_add", True), ("jail_del", False)):
         if key in data and entries:
