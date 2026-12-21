@@ -59,6 +59,10 @@ const STYLE = `
   }
   .settings label.toggle-row > span { font-weight: 500; color: #d6faff; font-size: 14px; letter-spacing: normal; }
   .settings input[type=checkbox] { width: 20px; height: 20px; margin: 0; accent-color: #00e5ff; cursor: pointer; flex: none; }
+  .settings h3 {
+    margin: 10px 0 0; padding-top: 14px; border-top: 1px solid rgba(0,229,255,.25);
+    font-size: 13px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: #7ff6ff;
+  }
   .settings .hint { font-size: 12px; color: #5fdcff; opacity: .7; }
   .settings input[type=range] { width: 100%; accent-color: #00e5ff; }
   .actions { display: flex; align-items: center; gap: 12px; }
@@ -308,6 +312,25 @@ class SpamCheckPanel extends HTMLElement {
     mediaLabel.appendChild(this._mediaPicker);
     form.appendChild(mediaLabel);
 
+    // Notes: numeri in lista con frasi e silenzio propri, poi riaggancio
+    form.appendChild(el("h3", null, "Notes"));
+    form.appendChild(el("span", "hint",
+      "Per i numeri in lista (anche interni): Frase 1 Notes, ascolto, Frase 2 Notes e riaggancio. Niente musica."));
+    this._notesNumbers = this._textField(form, "Numeri Notes",
+      "Separati da virgola o a capo. Esempio: 411, 32929, +39 333 1234567.", 3);
+    this._notesPhrase1 = this._textField(form, "Frase 1 Notes", "Vuota = usa la Frase 1.");
+    const notesSilenceLabel = el("label");
+    notesSilenceLabel.appendChild(el("span", null, "Secondi di silenzio Notes"));
+    notesSilenceLabel.appendChild(el("span", "hint", "Dopo quanti secondi di silenzio la nota è finita (1-30)."));
+    this._notesSilence = document.createElement("input");
+    this._notesSilence.type = "number";
+    this._notesSilence.min = "1";
+    this._notesSilence.max = "30";
+    this._notesSilence.step = "1";
+    notesSilenceLabel.appendChild(this._notesSilence);
+    form.appendChild(notesSilenceLabel);
+    this._notesPhrase2 = this._textField(form, "Frase 2 Notes", "Detta prima di riagganciare. Vuota = usa la Frase 2.");
+
     const actions = el("div", "actions");
     this._save = el("button", "save", "Salva");
     this._save.addEventListener("click", () => this._saveSettings());
@@ -343,6 +366,10 @@ class SpamCheckPanel extends HTMLElement {
     this._phraseTransfer.value = this._settings.phrase_transfer || "";
     this._phrase2.value = this._settings.phrase_2 || "";
     this._musicVolume.value = String(this._settings.music_volume ?? 100);
+    this._notesNumbers.value = this._settings.notes_numbers || "";
+    this._notesPhrase1.value = this._settings.notes_phrase_1 || "";
+    this._notesPhrase2.value = this._settings.notes_phrase_2 || "";
+    this._notesSilence.value = String(this._settings.notes_silence ?? 3);
     this._mediaValue = this._settings.mp3_media || {};
     if (this._mediaPicker) {
       this._mediaPicker.value = this._mediaValue;
@@ -377,6 +404,10 @@ class SpamCheckPanel extends HTMLElement {
         phrase_2: this._phrase2.value.trim(),
         mp3_media: this._mediaValue || {},
         music_volume: Math.min(100, Math.max(0, Math.round(Number(this._musicVolume.value)))),
+        notes_numbers: this._notesNumbers.value.trim(),
+        notes_phrase_1: this._notesPhrase1.value.trim(),
+        notes_phrase_2: this._notesPhrase2.value.trim(),
+        notes_silence: Math.min(30, Math.max(1, Math.round(Number(this._notesSilence.value) || 3))),
       };
       await this._hass.callWS({ type: "spamcheck/settings/set", ...values });
       this._settings = { ...this._settings, ...values };

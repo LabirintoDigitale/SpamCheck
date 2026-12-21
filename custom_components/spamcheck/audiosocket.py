@@ -13,6 +13,7 @@ import asyncio
 import collections
 import contextlib
 import logging
+import re
 import struct
 import time
 import uuid as uuid_lib
@@ -57,6 +58,11 @@ from .const import (
     OPT_MP3_MEDIA,
     OPT_MUSIC_VOLUME,
     DEFAULT_MUSIC_VOLUME,
+    OPT_NOTES_NUMBERS,
+    OPT_NOTES_PHRASE_1,
+    OPT_NOTES_PHRASE_2,
+    OPT_NOTES_SILENCE,
+    DEFAULT_NOTES_SILENCE,
     OPT_NOTIFY_EXTENSIONS,
     OPT_MP3_PATH,
     OPT_PHRASE_1,
@@ -72,6 +78,7 @@ from .const import (
     OPT_WHISPER_PORT,
 )
 from .rtp_capture import SPEECH_RMS, Upsampler2x, pcm_rms
+from .calls_log import _digits
 from .wyoming import SttStream, mp3_stream, tts_stream
 
 _LOGGER = logging.getLogger(__name__)
@@ -92,6 +99,7 @@ ORIGIN_KEY = "origin_by_call"  # come è arrivata la chiamata: da SPAM:numero o 
 _CALL_START: dict[str, float] = {}
 _INTERRUPTS: dict[str, asyncio.Queue[str]] = {}  # chiamate in musica che accettano un messaggio
 _INTERRUPTED: set[str] = set()  # chiamate interrotte da un messaggio: vanno in segreteria
+_NOTES_CALLS: set[str] = set()  # chiamate Notes: alla fine riaggancio, mai segreteria
 _DEBUG_PATH: str | None = None  # file di debug in /config, scritto a ogni passo
 
 
@@ -143,6 +151,10 @@ async def webhook_call(hass: HomeAssistant, webhook_id: str, request: web.Reques
         if call_id in _INTERRUPTED:
             _INTERRUPTED.discard(call_id)
             return web.Response(text=AFTER_MUSIC_VOICEMAIL)
+        if call_id in _NOTES_CALLS:
+            # Notes: dopo la frase 2 si riaggancia sempre, niente segreteria
+            _NOTES_CALLS.discard(call_id)
+            return web.Response(text="hangup")
         entries = hass.config_entries.async_entries(DOMAIN)
         options = entries[0].options if entries else {}
         mode = options.get(OPT_AFTER_MUSIC, DEFAULT_AFTER_MUSIC)
@@ -492,8 +504,12 @@ async def _deliver(
     call_id: str,
     caller: str,
     pieces: list[asyncio.Task[str]],
+    kind: str = "chiamata",
 ) -> None:
-    """Aspetta le trascrizioni dei pezzi e pubblica il testo completo."""
+    """Aspetta le trascrizioni dei pezzi e pubblica il testo completo.
+
+    `kind` è "chiamata" per lo scenario normale, "nota" per Notes.
+    """
     texts: list[str] = []
     for task in pieces:
         try:
@@ -511,10 +527,10 @@ async def _deliver(
     persistent_notification.async_create(
         hass,
         f"Chiamante: {caller or 'sconosciuto'}\n\nTesto: \"{text or '(nessun testo riconosciuto)'}\"",
-        title="SpamCheck: messaggio ricevuto",
+        title="SpamCheck: nota ricevuta" if kind == "nota" else "SpamCheck: messaggio ricevuto",
         notification_id=f"spamcheck_{call_id}",
     )
-    await _notify_extensions(hass, entry, call_id, caller, text)
+    await _notify_extensions(hass, entry, call_id, caller, text, kind=kind)
 
 
 # Cache delle frasi già sintetizzate: il testo è fisso, quindi Piper lavora una volta sola
@@ -556,6 +572,75 @@ async def _synthesize(opts: dict[str, Any], text: str) -> asyncio.Queue[bytes]:
     return out
 
 
+def notes_numbers(raw: str | None) -> set[str]:
+    """Numeri della lista Notes, separati da virgola, punto e virgola o a capo.
+
+    Gli spazi dentro un numero sono ammessi: "+39 333 1234567" è un numero solo.
+    """
+    return {d for d in (_digits(p) for p in re.split(r"[,;\n]+", raw or "")) if d}
+
+
+def is_notes_caller(opts: dict[str, Any], caller: str) -> bool:
+    """Vero se il chiamante è nella lista Notes."""
+    number = _digits(caller)
+    return bool(number) and number in notes_numbers(opts.get(OPT_NOTES_NUMBERS, ""))
+
+
+async def _play_prepared(
+    out_queue: asyncio.Queue[bytes],
+    prepared: asyncio.Task | None,
+    ended: asyncio.Event,
+    mark: Callable[[str], None],
+) -> None:
+    """Riproduce la frase 2 già sintetizzata durante l'ascolto."""
+    if prepared is None or ended.is_set():
+        return
+    frames = await prepared
+    mark("frase 2 pronta")
+    while not frames.empty():
+        out_queue.put_nowait(frames.get_nowait())
+    mark("frase 2 inizio")
+    await _wait_drained(out_queue, ended)
+    mark("frase 2 fine")
+    _LOGGER.warning("SpamCheck: riproduzione della frase 2 completata")
+
+
+async def _notes_scenario(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    out_queue: asyncio.Queue[bytes],
+    queue: asyncio.Queue[bytes],
+    ended: asyncio.Event,
+    call_id: str,
+    caller: str,
+    opts: dict[str, Any],
+    mark: Callable[[str], None],
+) -> None:
+    """Notes: frase 1 propria, ascolto con il suo silenzio, frase 2 propria, riaggancio."""
+    _NOTES_CALLS.add(call_id)
+    mark(f"Notes: {caller} è in lista")
+    phrase_1 = _text(opts, OPT_NOTES_PHRASE_1) or _text(opts, OPT_PHRASE_1)
+    if phrase_1:
+        mark("frase 1 Notes inizio")
+        await _say(out_queue, phrase_1, opts, ended)
+        mark("frase 1 Notes fine")
+    phrase_2 = _text(opts, OPT_NOTES_PHRASE_2) or _text(opts, OPT_PHRASE_2)
+    prepared = asyncio.create_task(_synthesize(opts, phrase_2)) if phrase_2 else None
+    silence = int(opts.get(OPT_NOTES_SILENCE, DEFAULT_NOTES_SILENCE))
+    try:
+        mark(f"ascolto Notes inizio (silenzio {silence} s)")
+        pieces = await _listen(queue, ended, {**opts, OPT_SILENCE_SECONDS: silence}, mark)
+        await _play_prepared(out_queue, prepared, ended, mark)
+    finally:
+        if prepared is not None and not prepared.done():
+            prepared.cancel()
+    hass.async_create_background_task(
+        _deliver(hass, entry, call_id, caller, pieces, kind="nota"),
+        f"spamcheck_deliver_{call_id}",
+    )
+    mark("Notes: riaggancio")
+
+
 async def _scenario(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -570,6 +655,10 @@ async def _scenario(
 
     def mark(label: str) -> None:
         _mark(call_id, label)
+
+    if is_notes_caller(opts, caller):
+        await _notes_scenario(hass, entry, out_queue, queue, ended, call_id, caller, opts, mark)
+        return
 
     phrase_1 = _text(opts, OPT_PHRASE_1)
     if origin == ORIGIN_TRANSFER:
@@ -586,15 +675,7 @@ async def _scenario(
     try:
         mark("ascolto inizio")
         pieces = await _listen(queue, ended, opts, mark)
-        if prepared is not None and not ended.is_set():
-            frames = await prepared
-            mark("frase 2 pronta")
-            while not frames.empty():
-                out_queue.put_nowait(frames.get_nowait())
-            mark("frase 2 inizio")
-            await _wait_drained(out_queue, ended)
-            mark("frase 2 fine")
-            _LOGGER.warning("SpamCheck: riproduzione della frase 2 completata")
+        await _play_prepared(out_queue, prepared, ended, mark)
     finally:
         if prepared is not None and not prepared.done():
             prepared.cancel()

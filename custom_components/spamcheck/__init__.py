@@ -49,6 +49,13 @@ from .const import (
     DEFAULT_MUSIC_VOLUME,
     MIN_MUSIC_VOLUME,
     MAX_MUSIC_VOLUME,
+    OPT_NOTES_NUMBERS,
+    OPT_NOTES_PHRASE_1,
+    OPT_NOTES_PHRASE_2,
+    OPT_NOTES_SILENCE,
+    DEFAULT_NOTES_SILENCE,
+    MIN_NOTES_SILENCE,
+    MAX_NOTES_SILENCE,
     OPT_PHRASE_1,
     OPT_PHRASE_2,
     OPT_PHRASE_TRANSFER,
@@ -101,6 +108,10 @@ def ws_get_settings(hass: HomeAssistant, connection, msg) -> None:
             "mp3_path": options.get(OPT_MP3_PATH, ""),
             "mp3_media": options.get(OPT_MP3_MEDIA) or {},
             "music_volume": options.get(OPT_MUSIC_VOLUME, DEFAULT_MUSIC_VOLUME),
+            "notes_numbers": options.get(OPT_NOTES_NUMBERS, ""),
+            "notes_phrase_1": options.get(OPT_NOTES_PHRASE_1, ""),
+            "notes_phrase_2": options.get(OPT_NOTES_PHRASE_2, ""),
+            "notes_silence": options.get(OPT_NOTES_SILENCE, DEFAULT_NOTES_SILENCE),
         },
     )
 
@@ -125,6 +136,12 @@ def ws_get_settings(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("music_volume"): vol.All(
             vol.Coerce(int), vol.Range(min=MIN_MUSIC_VOLUME, max=MAX_MUSIC_VOLUME)
         ),
+        vol.Optional("notes_numbers"): str,
+        vol.Optional("notes_phrase_1"): str,
+        vol.Optional("notes_phrase_2"): str,
+        vol.Optional("notes_silence"): vol.All(
+            vol.Coerce(int), vol.Range(min=MIN_NOTES_SILENCE, max=MAX_NOTES_SILENCE)
+        ),
     }
 )
 @callback
@@ -137,7 +154,7 @@ def ws_set_settings(hass: HomeAssistant, connection, msg) -> None:
         return
     changes = {
         key: msg[key]
-        for key in (OPT_HANGUP_DELAY, OPT_AFTER_MUSIC, OPT_NORMAL_TO_SPAM, OPT_NORMAL_DELAY, OPT_PHRASE_1, OPT_PHRASE_TRANSFER, OPT_PHRASE_2, OPT_MP3_PATH, OPT_MP3_MEDIA, OPT_MUSIC_VOLUME)
+        for key in (OPT_HANGUP_DELAY, OPT_AFTER_MUSIC, OPT_NORMAL_TO_SPAM, OPT_NORMAL_DELAY, OPT_PHRASE_1, OPT_PHRASE_TRANSFER, OPT_PHRASE_2, OPT_MP3_PATH, OPT_MP3_MEDIA, OPT_MUSIC_VOLUME, OPT_NOTES_NUMBERS, OPT_NOTES_PHRASE_1, OPT_NOTES_PHRASE_2, OPT_NOTES_SILENCE)
         if key in msg
     }
     hass.config_entries.async_update_entry(entry, options={**entry.options, **changes})

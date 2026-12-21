@@ -34,6 +34,14 @@ OPT_MUSIC_VOLUME = "music_volume"
 DEFAULT_MUSIC_VOLUME = 100
 MIN_MUSIC_VOLUME = 0
 MAX_MUSIC_VOLUME = 100
+# Notes: per i numeri in lista (anche interni) frasi e silenzio propri, poi riaggancio
+OPT_NOTES_NUMBERS = "notes_numbers"
+OPT_NOTES_PHRASE_1 = "notes_phrase_1"
+OPT_NOTES_PHRASE_2 = "notes_phrase_2"
+OPT_NOTES_SILENCE = "notes_silence"
+DEFAULT_NOTES_SILENCE = 3
+MIN_NOTES_SILENCE = 1
+MAX_NOTES_SILENCE = 30
 OPT_HANGUP_DELAY = "hangup_delay"
 # Dopo la musica: "hangup" riattacca, "voicemail" manda la chiamata alla segreteria
 OPT_AFTER_MUSIC = "after_music"
