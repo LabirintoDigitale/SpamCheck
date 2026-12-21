@@ -537,6 +537,11 @@ async def _deliver(
         title="SpamCheck: nota ricevuta" if kind == "nota" else "SpamCheck: messaggio ricevuto",
         notification_id=f"spamcheck_{call_id}",
     )
+    if kind == "nota":
+        # Notes: nessun messaggio SIP agli interni, la nota resta nel pannello
+        hass.data.get(DOMAIN, {}).get(DEST_KEY, {}).pop(call_id, None)
+        _mark(call_id, "Notes: messaggi interni non inviati")
+        return
     await _notify_extensions(hass, entry, call_id, caller, text, kind=kind)
 
 
