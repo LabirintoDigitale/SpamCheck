@@ -54,6 +54,11 @@ from .const import (
     OPT_NOTES_PHRASE_2,
     OPT_NOTES_SILENCE,
     OPT_NOTES_TODO,
+    OPT_JAIL_NUMBERS,
+    OPT_JAIL_ACTION,
+    JAIL_REJECT,
+    JAIL_SPAM,
+    DEFAULT_JAIL_ACTION,
     DEFAULT_NOTES_SILENCE,
     MIN_NOTES_SILENCE,
     MAX_NOTES_SILENCE,
@@ -115,6 +120,8 @@ def ws_get_settings(hass: HomeAssistant, connection, msg) -> None:
             "notes_phrase_2": options.get(OPT_NOTES_PHRASE_2, ""),
             "notes_silence": options.get(OPT_NOTES_SILENCE, DEFAULT_NOTES_SILENCE),
             "notes_todo": options.get(OPT_NOTES_TODO, ""),
+            "jail_numbers": options.get(OPT_JAIL_NUMBERS, ""),
+            "jail_action": options.get(OPT_JAIL_ACTION, DEFAULT_JAIL_ACTION),
         },
     )
 
@@ -143,6 +150,8 @@ def ws_get_settings(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("notes_phrase_1"): str,
         vol.Optional("notes_phrase_2"): str,
         vol.Optional("notes_todo"): vol.Any(None, str),
+        vol.Optional("jail_numbers"): str,
+        vol.Optional("jail_action"): vol.In([JAIL_REJECT, JAIL_SPAM]),
         vol.Optional("notes_silence"): vol.All(
             vol.Coerce(int), vol.Range(min=MIN_NOTES_SILENCE, max=MAX_NOTES_SILENCE)
         ),
@@ -158,7 +167,7 @@ def ws_set_settings(hass: HomeAssistant, connection, msg) -> None:
         return
     changes = {
         key: msg[key]
-        for key in (OPT_HANGUP_DELAY, OPT_AFTER_MUSIC, OPT_NORMAL_TO_SPAM, OPT_NORMAL_DELAY, OPT_PHRASE_1, OPT_PHRASE_TRANSFER, OPT_PHRASE_2, OPT_MP3_PATH, OPT_MP3_MEDIA, OPT_MUSIC_VOLUME, OPT_NOTES_NUMBERS, OPT_NOTES_PHRASE_1, OPT_NOTES_PHRASE_2, OPT_NOTES_SILENCE, OPT_NOTES_TODO)
+        for key in (OPT_HANGUP_DELAY, OPT_AFTER_MUSIC, OPT_NORMAL_TO_SPAM, OPT_NORMAL_DELAY, OPT_PHRASE_1, OPT_PHRASE_TRANSFER, OPT_PHRASE_2, OPT_MP3_PATH, OPT_MP3_MEDIA, OPT_MUSIC_VOLUME, OPT_NOTES_NUMBERS, OPT_NOTES_PHRASE_1, OPT_NOTES_PHRASE_2, OPT_NOTES_SILENCE, OPT_NOTES_TODO, OPT_JAIL_NUMBERS, OPT_JAIL_ACTION)
         if key in msg
     }
     hass.config_entries.async_update_entry(entry, options={**entry.options, **changes})

@@ -417,6 +417,24 @@ class SpamCheckPanel extends HTMLElement {
     todoLabel.appendChild(this._todoPicker);
     form.appendChild(todoLabel);
 
+    // JAIL: numeri bloccati, aggiunti da qui o con il messaggio JAIL:numero
+    form.appendChild(el("h3", null, "JAIL"));
+    form.appendChild(el("span", "hint",
+      "Numeri bloccati. Si aggiungono anche con il messaggio JAIL:numero e si tolgono con UNJAIL:numero."));
+    const jailActionLabel = el("label");
+    jailActionLabel.appendChild(el("span", null, "Quando chiama un numero bloccato"));
+    this._jailAction = document.createElement("select");
+    for (const [value, text] of [["reject", "Rifiuta subito la chiamata"], ["spam", "Passala a SpamCheck come SPAM"]]) {
+      const opt = document.createElement("option");
+      opt.value = value;
+      opt.textContent = text;
+      this._jailAction.appendChild(opt);
+    }
+    jailActionLabel.appendChild(this._jailAction);
+    form.appendChild(jailActionLabel);
+    this._jailNumbers = this._textField(form, "Numeri bloccati (JAIL)",
+      "Separati da virgola o a capo. Esempio: 3331234567, +39 02 1234567.", 3);
+
     const actions = el("div", "actions");
     this._save = el("button", "save", "Salva");
     this._save.addEventListener("click", () => this._saveSettings());
@@ -458,6 +476,8 @@ class SpamCheckPanel extends HTMLElement {
     this._notesSilence.value = String(this._settings.notes_silence ?? 3);
     this._todoValue = this._settings.notes_todo || "";
     if (this._todoPicker) this._todoPicker.value = this._todoValue;
+    this._jailAction.value = this._settings.jail_action || "reject";
+    this._jailNumbers.value = this._settings.jail_numbers || "";
     this._mediaValue = this._settings.mp3_media || {};
     if (this._mediaPicker) {
       this._mediaPicker.value = this._mediaValue;
@@ -497,6 +517,8 @@ class SpamCheckPanel extends HTMLElement {
         notes_phrase_2: this._notesPhrase2.value.trim(),
         notes_silence: Math.min(30, Math.max(1, Math.round(Number(this._notesSilence.value) || 3))),
         notes_todo: this._todoValue || "",
+        jail_action: this._jailAction.value,
+        jail_numbers: this._jailNumbers.value.trim(),
       };
       await this._hass.callWS({ type: "spamcheck/settings/set", ...values });
       this._settings = { ...this._settings, ...values };

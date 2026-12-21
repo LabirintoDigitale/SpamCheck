@@ -41,6 +41,12 @@ OPT_NOTES_PHRASE_2 = "notes_phrase_2"
 OPT_NOTES_SILENCE = "notes_silence"
 # Lista di attività (entità todo.*) in cui inserire le note; vuota = nessuna
 OPT_NOTES_TODO = "notes_todo"
+# JAIL: numeri bloccati (anche con il messaggio JAIL:numero) e cosa fare quando chiamano
+OPT_JAIL_NUMBERS = "jail_numbers"
+OPT_JAIL_ACTION = "jail_action"
+JAIL_REJECT = "reject"  # chiamata rifiutata subito
+JAIL_SPAM = "spam"  # chiamata passata a SpamCheck come SPAM
+DEFAULT_JAIL_ACTION = JAIL_REJECT
 DEFAULT_NOTES_SILENCE = 3
 MIN_NOTES_SILENCE = 1
 MAX_NOTES_SILENCE = 30

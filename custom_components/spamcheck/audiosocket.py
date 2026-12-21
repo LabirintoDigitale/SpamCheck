@@ -82,6 +82,7 @@ from .rtp_capture import SPEECH_RMS, Upsampler2x, pcm_rms
 from homeassistant.util import dt as dt_util
 
 from .calls_log import _digits, _phonebook_names
+from .jail import jail_action, update_jail
 from .notes_log import NOTES_KEY
 from .wyoming import SttStream, mp3_stream, tts_stream
 
@@ -150,6 +151,27 @@ async def webhook_call(hass: HomeAssistant, webhook_id: str, request: web.Reques
     caller = str(data.get("caller", "")).strip()
     dest = str(data.get("dest", "")).strip()
     origin = str(data.get("origin", "")).strip()
+    entries = hass.config_entries.async_entries(DOMAIN)
+    if "jail_check" in data:
+        # Chiamata in arrivo: "reject", "spam" oppure vuoto se il numero non è bloccato
+        options = entries[0].options if entries else {}
+        action = jail_action(options, str(data.get("jail_check", "")))
+        if action:
+            _LOGGER.warning("SpamCheck: JAIL %s chiama, azione %s", data.get("jail_check"), action)
+        return web.Response(text=action)
+    for key, add in (("jail_add", True), ("jail_del", False)):
+        if key in data and entries:
+            number = str(data.get(key, "")).strip()[:40]
+            changed = update_jail(hass, entries[0], number, add)
+            sender = str(data.get("from", "")).strip()[:80]
+            _LOGGER.warning(
+                "SpamCheck: JAIL %s %s da %s%s",
+                number,
+                "aggiunto" if add else "tolto",
+                sender or "sconosciuto",
+                "" if changed else " (nessuna modifica)",
+            )
+            return web.Response(text="ok")
     if str(data.get("fine", "")).strip() == "1":
         # Chiamata terminata: segreteria se è stata interrotta da un messaggio
         if call_id in _INTERRUPTED:
