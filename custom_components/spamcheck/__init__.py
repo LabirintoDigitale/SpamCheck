@@ -67,6 +67,7 @@ from .const import (
     WEBHOOK_MSG_ID,
 )
 from .calls_log import CallLog, webhook_log_call, ws_list_calls
+from .notes_log import NOTES_KEY, NotesLog, ws_list_notes
 from .scenario import register_audio_view, run_scenario
 from .history import CallHistory
 
@@ -298,6 +299,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         call_log = CallLog(hass)
         await call_log.async_load()
         hass.data[DOMAIN]["call_log"] = call_log
+    if NOTES_KEY not in hass.data[DOMAIN]:
+        notes_log = NotesLog(hass)
+        await notes_log.async_load()
+        hass.data[DOMAIN][NOTES_KEY] = notes_log
     server = await asyncio.start_server(
         lambda reader, writer: handle_connection(hass, entry, reader, writer),
         "0.0.0.0",
@@ -316,6 +321,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             websocket_api.async_register_command(hass, ws_get_settings)
             websocket_api.async_register_command(hass, ws_set_settings)
             websocket_api.async_register_command(hass, ws_list_calls)
+            websocket_api.async_register_command(hass, ws_list_notes)
             await hass.http.async_register_static_paths(
                 [
                     StaticPathConfig(

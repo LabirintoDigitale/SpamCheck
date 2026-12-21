@@ -79,6 +79,7 @@ from .const import (
 )
 from .rtp_capture import SPEECH_RMS, Upsampler2x, pcm_rms
 from .calls_log import _digits
+from .notes_log import NOTES_KEY
 from .wyoming import SttStream, mp3_stream, tts_stream
 
 _LOGGER = logging.getLogger(__name__)
@@ -521,9 +522,15 @@ async def _deliver(
     _mark(call_id, "trascrizione pronta")
     _LOGGER.warning("SpamCheck: trascrizione su %s: %s", call_id, text)
     hass.bus.async_fire(EVENT_TRANSCRIPT, {"channel_id": call_id, "text": text})
-    history = hass.data.get(DOMAIN, {}).get("history")
-    if history is not None:
-        await history.async_add(caller, text)
+    if kind == "nota":
+        # Le note hanno un registro proprio, separato dalla cronologia delle chiamate SPAM
+        notes = hass.data.get(DOMAIN, {}).get(NOTES_KEY)
+        if notes is not None:
+            await notes.async_add(caller, text)
+    else:
+        history = hass.data.get(DOMAIN, {}).get("history")
+        if history is not None:
+            await history.async_add(caller, text)
     persistent_notification.async_create(
         hass,
         f"Chiamante: {caller or 'sconosciuto'}\n\nTesto: \"{text or '(nessun testo riconosciuto)'}\"",

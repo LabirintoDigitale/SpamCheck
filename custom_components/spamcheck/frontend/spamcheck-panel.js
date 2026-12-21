@@ -126,6 +126,7 @@ class SpamCheckPanel extends HTMLElement {
     if (this._mediaPicker) this._mediaPicker.hass = hass;
     if (!this._settings && !this._loading) this._loadSettings();
     if (!this._calls && !this._callsLoading) this._loadCalls();
+    if (!this._notes && !this._notesLoading) this._loadNotes();
     this._renderHistory();
   }
 
@@ -138,10 +139,12 @@ class SpamCheckPanel extends HTMLElement {
     this._renderHistory();
     // le chiamate del centralino si aggiornano ogni minuto
     this._callsTimer = setInterval(() => this._loadCalls(), 60000);
+    this._notesTimer = setInterval(() => this._loadNotes(), 30000);
   }
 
   disconnectedCallback() {
     clearInterval(this._callsTimer);
+    clearInterval(this._notesTimer);
   }
 
   async _loadCalls() {
@@ -156,6 +159,74 @@ class SpamCheckPanel extends HTMLElement {
       this._callsLoading = false;
       this._renderHistory();
     }
+  }
+
+  async _loadNotes() {
+    if (!this._hass || this._notesLoading) return;
+    this._notesLoading = true;
+    try {
+      const res = await this._hass.callWS({ type: "spamcheck/notes/list" });
+      this._notes = res.numeri || [];
+    } catch (err) {
+      this._notes = this._notes || [];
+    } finally {
+      this._notesLoading = false;
+      this._renderHistory();
+    }
+  }
+
+  // Notes: numeri a sinistra, tutte le frasi trascritte del numero scelto a destra
+  _appendNotes() {
+    const numbers = this._notes || [];
+    if (!numbers.length) return;
+    if (!numbers.some((n) => n.numero === this._notesSelected)) {
+      this._notesSelected = numbers[0].numero;
+    }
+    const seen = seenMap();
+    const selected = numbers.find((n) => n.numero === this._notesSelected);
+    markSeen("nota:" + selected.numero, selected.note.length);
+
+    const grid = el("div", "grid");
+    const listCard = el("div", "card");
+    listCard.appendChild(el("h2", null, "Notes"));
+    for (const n of numbers) {
+      const btn = el("button", "num" + (n.numero === this._notesSelected ? " active" : ""));
+      const left = el("span");
+      left.appendChild(document.createTextNode(n.rubrica || n.numero));
+      const last = n.note.length ? n.note[0].testo : "";
+      left.appendChild(el("span", "meta", n.rubrica ? `${n.numero} · ${last}` : last));
+      btn.appendChild(left);
+      const nuove = n === selected ? 0 : Math.max(0, n.note.length - (seen["nota:" + n.numero] || 0));
+      if (nuove > 0) btn.appendChild(el("span", "badge", nuove));
+      btn.addEventListener("click", () => {
+        this._notesSelected = n.numero;
+        this._renderHistory();
+      });
+      listCard.appendChild(btn);
+    }
+    grid.appendChild(listCard);
+
+    const detailCard = el("div", "card");
+    const label = selected.rubrica ? `${selected.rubrica} (${selected.numero})` : selected.numero;
+    detailCard.appendChild(el("h2", null, `Note da ${label} · ${selected.note.length}`));
+    const table = el("table");
+    const thead = el("thead");
+    const headRow = el("tr");
+    for (const h of ["Data", "Ora", "Testo"]) headRow.appendChild(el("th", null, h));
+    thead.appendChild(headRow);
+    table.appendChild(thead);
+    const tbody = el("tbody");
+    for (const note of selected.note) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "when", note.data || ""));
+      tr.appendChild(el("td", "when", note.ora || ""));
+      tr.appendChild(el("td", null, note.testo || ""));
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+    detailCard.appendChild(table);
+    grid.appendChild(detailCard);
+    this._historyBox.appendChild(grid);
   }
 
   _appendCalls() {
@@ -448,6 +519,7 @@ class SpamCheckPanel extends HTMLElement {
     this._historyBox.textContent = "";
     if (!numbers.length) {
       this._historyBox.appendChild(el("div", "card empty", "Nessuna chiamata ancora registrata."));
+      this._appendNotes();
       this._appendCalls();
       return;
     }
@@ -495,6 +567,7 @@ class SpamCheckPanel extends HTMLElement {
     grid.appendChild(detailCard);
 
     this._historyBox.appendChild(grid);
+    this._appendNotes();
     this._appendCalls();
   }
 }
