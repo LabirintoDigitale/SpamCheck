@@ -82,6 +82,7 @@ from .rtp_capture import SPEECH_RMS, Upsampler2x, pcm_rms
 from homeassistant.util import dt as dt_util
 
 from .calls_log import _digits, _phonebook_names
+from .display import display_info
 from .jail import jail_action, update_jail
 from .notes_log import NOTES_KEY
 from .wyoming import SttStream, mp3_stream, tts_stream
@@ -152,6 +153,13 @@ async def webhook_call(hass: HomeAssistant, webhook_id: str, request: web.Reques
     dest = str(data.get("dest", "")).strip()
     origin = str(data.get("origin", "")).strip()
     entries = hass.config_entries.async_entries(DOMAIN)
+    if "display" in data:
+        # Prima del Dial: "nome|Alert-Info" per il display e la suoneria dei telefoni
+        options = entries[0].options if entries else {}
+        name, alert = await display_info(
+            hass, options, str(data.get("display", "")), str(data.get("nome", ""))
+        )
+        return web.Response(text=f"{name}|{alert}")
     if "jail_check" in data:
         # Chiamata in arrivo: "reject" o "spam" se il numero è in JAIL, "notes" se è nella
         # lista Notes (risposta subito, senza squillo), vuoto altrimenti. JAIL ha la precedenza.

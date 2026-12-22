@@ -484,6 +484,22 @@ class SpamCheckPanel extends HTMLElement {
     testLabel.appendChild(this._repOut);
     form.appendChild(testLabel);
 
+    // Display e suoneria dei telefoni mentre squillano
+    form.appendChild(el("h3", null, "Display dei telefoni"));
+    form.appendChild(el("span", "hint",
+      "Mentre squilla, il telefono mostra il nome della rubrica oppure l'esito del controllo spam " +
+      "(es. \"SPAM 9/9 Telemarketing\", \"Sospetto 7/9\", \"OK 3/9\"). Il controllo spam aspetta al massimo 2,5 secondi."));
+    const displayLabel = el("label", "toggle-row");
+    displayLabel.appendChild(el("span", null, "Mostra nome o esito spam sul display"));
+    this._displayName = document.createElement("input");
+    this._displayName.type = "checkbox";
+    displayLabel.appendChild(this._displayName);
+    form.appendChild(displayLabel);
+    this._alertSpam = this._inputField(form, "Suoneria per i numeri SPAM (Alert-Info)",
+      "Valore dell'header Alert-Info, dipende dal telefono. Es. Yealink: <http://127.0.0.1>;info=Bellcore-dr4. Vuoto = suoneria normale.", "text");
+    this._alertSuspect = this._inputField(form, "Suoneria per i numeri sospetti (Alert-Info)",
+      "Es. <http://127.0.0.1>;info=Bellcore-dr2. Vuoto = suoneria normale.", "text");
+
     const actions = el("div", "actions");
     this._save = el("button", "save", "Salva");
     this._save.addEventListener("click", () => this._saveSettings());
@@ -558,6 +574,9 @@ class SpamCheckPanel extends HTMLElement {
     this._repProvider.value = this._settings.rep_provider || "off";
     this._tellowsPartner.value = this._settings.tellows_partner || "";
     this._tellowsKey.value = this._settings.tellows_key || "";
+    this._displayName.checked = this._settings.display_name !== false;
+    this._alertSpam.value = this._settings.alert_spam || "";
+    this._alertSuspect.value = this._settings.alert_suspect || "";
     this._ipqsKey.value = this._settings.ipqs_key || "";
     this._repUsed.textContent = `Controlli fatti questo mese: ${this._settings.rep_used || 0}` +
       (this._settings.rep_error ? ` · ultimo errore: ${this._settings.rep_error}` : "");
@@ -605,6 +624,9 @@ class SpamCheckPanel extends HTMLElement {
         rep_provider: this._repProvider.value,
         tellows_partner: this._tellowsPartner.value.trim(),
         tellows_key: this._tellowsKey.value.trim(),
+        display_name: this._displayName.checked,
+        alert_spam: this._alertSpam.value.trim(),
+        alert_suspect: this._alertSuspect.value.trim(),
         ipqs_key: this._ipqsKey.value.trim(),
       };
       await this._hass.callWS({ type: "spamcheck/settings/set", ...values });

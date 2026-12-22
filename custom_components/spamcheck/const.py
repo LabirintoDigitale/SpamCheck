@@ -47,6 +47,11 @@ OPT_JAIL_ACTION = "jail_action"
 JAIL_REJECT = "reject"  # chiamata rifiutata subito
 JAIL_SPAM = "spam"  # chiamata passata a SpamCheck come SPAM
 DEFAULT_JAIL_ACTION = JAIL_REJECT
+# Display dei telefoni mentre squillano: nome dalla rubrica o esito del controllo spam,
+# e Alert-Info (suoneria) per i numeri spam o sospetti; vuoto = nessun header
+OPT_DISPLAY_NAME = "display_name"
+OPT_ALERT_SPAM = "alert_spam"
+OPT_ALERT_SUSPECT = "alert_suspect"
 DEFAULT_NOTES_SILENCE = 3
 MIN_NOTES_SILENCE = 1
 MAX_NOTES_SILENCE = 30

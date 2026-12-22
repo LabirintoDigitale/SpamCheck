@@ -8,6 +8,7 @@ Il controllo gira in sottofondo: il dialplan non aspetta.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -153,6 +154,20 @@ def summary_of(r: dict[str, Any]) -> str:
     return " · ".join(parts)
 
 
+def display_of(r: dict[str, Any]) -> str:
+    """Testo breve per il display del telefono (solo caratteri semplici)."""
+    lvl = level_of(r)
+    label = ("OK", "Sospetto", "SPAM")[lvl]
+    if r.get("fonte") == REP_TELLOWS:
+        text = f"{label} {r.get('punteggio', 0)}/9"
+        kind = str(r.get("tipo", ""))
+        if kind and lvl > 0:
+            text += f" {kind}"
+    else:
+        text = f"{label} rischio {int(r.get('rischio', 0))}"
+    return text
+
+
 class Reputation:
     """Memoria dei risultati e contatore mensile, nello storage di Home Assistant."""
 
@@ -163,7 +178,8 @@ class Reputation:
         self.month = ""
         self.used = 0
         self.last_error = ""
-        self._pending: set[str] = set()
+        # controlli in corso: chi chiede lo stesso numero aspetta lo stesso controllo
+        self._tasks: dict[str, asyncio.Task] = {}
 
     async def async_load(self) -> None:
         stored = await self.store.async_load() or {}
@@ -198,16 +214,21 @@ class Reputation:
         hit = self.cached(number)
         if hit and hit.get("fonte") == provider:
             return hit
-        if key in self._pending:
-            return None
-        self._pending.add(key)
-        try:
-            if provider == REP_TELLOWS:
-                r = await self._tellows(options, number)
-            else:
-                r = await self._ipqs(options, number)
-        finally:
-            self._pending.discard(key)
+        task = self._tasks.get(key)
+        if task is None:
+            task = self.hass.async_create_task(self._lookup(provider, options, number, key))
+            self._tasks[key] = task
+            task.add_done_callback(lambda _t, k=key: self._tasks.pop(k, None))
+        # shield: chi smette di aspettare (timeout del display) non annulla il controllo
+        return await asyncio.shield(task)
+
+    async def _lookup(
+        self, provider: str, options: dict[str, Any], number: str, key: str
+    ) -> dict[str, Any] | None:
+        if provider == REP_TELLOWS:
+            r = await self._tellows(options, number)
+        else:
+            r = await self._ipqs(options, number)
         if r is None:
             return None
         r["ora"] = int(time.time())

@@ -55,6 +55,9 @@ from .const import (
     OPT_NOTES_SILENCE,
     OPT_NOTES_TODO,
     OPT_JAIL_NUMBERS,
+    OPT_DISPLAY_NAME,
+    OPT_ALERT_SPAM,
+    OPT_ALERT_SUSPECT,
     OPT_JAIL_ACTION,
     JAIL_REJECT,
     JAIL_SPAM,
@@ -130,6 +133,9 @@ def ws_get_settings(hass: HomeAssistant, connection, msg) -> None:
             "notes_silence": options.get(OPT_NOTES_SILENCE, DEFAULT_NOTES_SILENCE),
             "notes_todo": options.get(OPT_NOTES_TODO, ""),
             "jail_numbers": options.get(OPT_JAIL_NUMBERS, ""),
+            "display_name": bool(options.get(OPT_DISPLAY_NAME, True)),
+            "alert_spam": options.get(OPT_ALERT_SPAM, ""),
+            "alert_suspect": options.get(OPT_ALERT_SUSPECT, ""),
             "jail_action": options.get(OPT_JAIL_ACTION, DEFAULT_JAIL_ACTION),
             "rep_provider": options.get(OPT_REP_PROVIDER, REP_OFF),
             "ipqs_key": options.get(OPT_IPQS_KEY, ""),
@@ -166,6 +172,9 @@ def ws_get_settings(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("notes_phrase_2"): str,
         vol.Optional("notes_todo"): vol.Any(None, str),
         vol.Optional("jail_numbers"): str,
+        vol.Optional("display_name"): bool,
+        vol.Optional("alert_spam"): str,
+        vol.Optional("alert_suspect"): str,
         vol.Optional("jail_action"): vol.In([JAIL_REJECT, JAIL_SPAM]),
         vol.Optional("rep_provider"): vol.In([REP_OFF, REP_IPQS, REP_TELLOWS]),
         vol.Optional("ipqs_key"): str,
@@ -186,10 +195,10 @@ def ws_set_settings(hass: HomeAssistant, connection, msg) -> None:
         return
     changes = {
         key: msg[key]
-        for key in (OPT_HANGUP_DELAY, OPT_AFTER_MUSIC, OPT_NORMAL_TO_SPAM, OPT_NORMAL_DELAY, OPT_PHRASE_1, OPT_PHRASE_TRANSFER, OPT_PHRASE_2, OPT_MP3_PATH, OPT_MP3_MEDIA, OPT_MUSIC_VOLUME, OPT_NOTES_NUMBERS, OPT_NOTES_PHRASE_1, OPT_NOTES_PHRASE_2, OPT_NOTES_SILENCE, OPT_NOTES_TODO, OPT_JAIL_NUMBERS, OPT_JAIL_ACTION, OPT_REP_PROVIDER, OPT_IPQS_KEY, OPT_TELLOWS_PARTNER, OPT_TELLOWS_KEY)
+        for key in (OPT_HANGUP_DELAY, OPT_AFTER_MUSIC, OPT_NORMAL_TO_SPAM, OPT_NORMAL_DELAY, OPT_PHRASE_1, OPT_PHRASE_TRANSFER, OPT_PHRASE_2, OPT_MP3_PATH, OPT_MP3_MEDIA, OPT_MUSIC_VOLUME, OPT_NOTES_NUMBERS, OPT_NOTES_PHRASE_1, OPT_NOTES_PHRASE_2, OPT_NOTES_SILENCE, OPT_NOTES_TODO, OPT_JAIL_NUMBERS, OPT_JAIL_ACTION, OPT_REP_PROVIDER, OPT_IPQS_KEY, OPT_TELLOWS_PARTNER, OPT_TELLOWS_KEY, OPT_DISPLAY_NAME, OPT_ALERT_SPAM, OPT_ALERT_SUSPECT)
         if key in msg
     }
-    for key in (OPT_IPQS_KEY, OPT_TELLOWS_PARTNER, OPT_TELLOWS_KEY):
+    for key in (OPT_IPQS_KEY, OPT_TELLOWS_PARTNER, OPT_TELLOWS_KEY, OPT_ALERT_SPAM, OPT_ALERT_SUSPECT):
         if key in changes:
             changes[key] = changes[key].strip()
     # cambiato servizio: i risultati in memoria dell'altro servizio non valgono più
