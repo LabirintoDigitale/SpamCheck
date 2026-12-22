@@ -65,6 +65,13 @@ from .const import (
     OPT_PHRASE_1,
     OPT_PHRASE_2,
     OPT_PHRASE_TRANSFER,
+    OPT_IPQS_KEY,
+    OPT_REP_PROVIDER,
+    OPT_TELLOWS_KEY,
+    OPT_TELLOWS_PARTNER,
+    REP_IPQS,
+    REP_OFF,
+    REP_TELLOWS,
     SERVICE_ANSWER,
     SERVICE_HANGUP,
     SERVICE_PLAY,
@@ -76,6 +83,7 @@ from .calls_log import CallLog, webhook_log_call, ws_list_calls
 from .notes_log import NOTES_KEY, NotesLog, ws_list_notes
 from .scenario import register_audio_view, run_scenario
 from .history import CallHistory
+from . import reputation
 
 PLATFORMS = [Platform.BUTTON, Platform.SENSOR, Platform.SELECT]
 PANEL_URL_PATH_JS = "/spamcheck_panel/spamcheck-panel.js"
@@ -101,6 +109,7 @@ def ws_get_settings(hass: HomeAssistant, connection, msg) -> None:
     except HomeAssistantError as err:
         connection.send_error(msg["id"], "not_configured", str(err))
         return
+    rep = reputation.get(hass)
     connection.send_result(
         msg["id"],
         {
@@ -122,6 +131,12 @@ def ws_get_settings(hass: HomeAssistant, connection, msg) -> None:
             "notes_todo": options.get(OPT_NOTES_TODO, ""),
             "jail_numbers": options.get(OPT_JAIL_NUMBERS, ""),
             "jail_action": options.get(OPT_JAIL_ACTION, DEFAULT_JAIL_ACTION),
+            "rep_provider": options.get(OPT_REP_PROVIDER, REP_OFF),
+            "ipqs_key": options.get(OPT_IPQS_KEY, ""),
+            "tellows_partner": options.get(OPT_TELLOWS_PARTNER, ""),
+            "tellows_key": options.get(OPT_TELLOWS_KEY, ""),
+            "rep_used": rep.used_this_month() if rep else 0,
+            "rep_error": rep.last_error if rep else "",
         },
     )
 
@@ -152,6 +167,10 @@ def ws_get_settings(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("notes_todo"): vol.Any(None, str),
         vol.Optional("jail_numbers"): str,
         vol.Optional("jail_action"): vol.In([JAIL_REJECT, JAIL_SPAM]),
+        vol.Optional("rep_provider"): vol.In([REP_OFF, REP_IPQS, REP_TELLOWS]),
+        vol.Optional("ipqs_key"): str,
+        vol.Optional("tellows_partner"): str,
+        vol.Optional("tellows_key"): str,
         vol.Optional("notes_silence"): vol.All(
             vol.Coerce(int), vol.Range(min=MIN_NOTES_SILENCE, max=MAX_NOTES_SILENCE)
         ),
@@ -167,11 +186,46 @@ def ws_set_settings(hass: HomeAssistant, connection, msg) -> None:
         return
     changes = {
         key: msg[key]
-        for key in (OPT_HANGUP_DELAY, OPT_AFTER_MUSIC, OPT_NORMAL_TO_SPAM, OPT_NORMAL_DELAY, OPT_PHRASE_1, OPT_PHRASE_TRANSFER, OPT_PHRASE_2, OPT_MP3_PATH, OPT_MP3_MEDIA, OPT_MUSIC_VOLUME, OPT_NOTES_NUMBERS, OPT_NOTES_PHRASE_1, OPT_NOTES_PHRASE_2, OPT_NOTES_SILENCE, OPT_NOTES_TODO, OPT_JAIL_NUMBERS, OPT_JAIL_ACTION)
+        for key in (OPT_HANGUP_DELAY, OPT_AFTER_MUSIC, OPT_NORMAL_TO_SPAM, OPT_NORMAL_DELAY, OPT_PHRASE_1, OPT_PHRASE_TRANSFER, OPT_PHRASE_2, OPT_MP3_PATH, OPT_MP3_MEDIA, OPT_MUSIC_VOLUME, OPT_NOTES_NUMBERS, OPT_NOTES_PHRASE_1, OPT_NOTES_PHRASE_2, OPT_NOTES_SILENCE, OPT_NOTES_TODO, OPT_JAIL_NUMBERS, OPT_JAIL_ACTION, OPT_REP_PROVIDER, OPT_IPQS_KEY, OPT_TELLOWS_PARTNER, OPT_TELLOWS_KEY)
         if key in msg
     }
+    for key in (OPT_IPQS_KEY, OPT_TELLOWS_PARTNER, OPT_TELLOWS_KEY):
+        if key in changes:
+            changes[key] = changes[key].strip()
+    # cambiato servizio: i risultati in memoria dell'altro servizio non valgono più
+    rep = reputation.get(hass)
+    if rep is not None and OPT_REP_PROVIDER in changes and changes[OPT_REP_PROVIDER] != entry.options.get(OPT_REP_PROVIDER, REP_OFF):
+        rep.clear()
     hass.config_entries.async_update_entry(entry, options={**entry.options, **changes})
     connection.send_result(msg["id"], {"ok": True})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {vol.Required("type"): "spamcheck/reputation/test", vol.Required("number"): str}
+)
+@websocket_api.async_response
+async def ws_test_reputation(hass: HomeAssistant, connection, msg) -> None:
+    """Prova del controllo spam su un numero (usa un controllo del mese, se non è già in memoria)."""
+    rep = reputation.get(hass)
+    try:
+        options = dict(_spamcheck_entry(hass).options)
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "not_configured", str(err))
+        return
+    if rep is None:
+        connection.send_error(msg["id"], "not_ready", "Controllo spam non pronto")
+        return
+    if options.get(OPT_REP_PROVIDER, REP_OFF) == REP_OFF:
+        connection.send_result(msg["id"], {"ok": False, "testo": "Controllo spam spento: scegli il servizio e salva."})
+        return
+    r = await rep.async_check(options, msg["number"])
+    if r is None:
+        connection.send_result(msg["id"], {"ok": False, "testo": rep.last_error or "Numero non valido o controllo non riuscito"})
+        return
+    connection.send_result(
+        msg["id"], {"ok": True, "testo": r["testo"], "livello": r["livello"], "usati": rep.used_this_month()}
+    )
 
 
 SERVICE_CHANNEL_SCHEMA = vol.Schema({vol.Required("channel_id"): str})
@@ -322,6 +376,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     hass.data[DOMAIN][f"{entry.entry_id}_audiosocket"] = server
 
+    if reputation.REP_KEY not in hass.data[DOMAIN]:
+        rep_store = reputation.Reputation(hass)
+        await rep_store.async_load()
+        hass.data[DOMAIN][reputation.REP_KEY] = rep_store
+
     history = CallHistory(hass)
     await history.async_load()
     hass.data[DOMAIN]["history"] = history
@@ -334,6 +393,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             websocket_api.async_register_command(hass, ws_set_settings)
             websocket_api.async_register_command(hass, ws_list_calls)
             websocket_api.async_register_command(hass, ws_list_notes)
+            websocket_api.async_register_command(hass, ws_test_reputation)
             await hass.http.async_register_static_paths(
                 [
                     StaticPathConfig(

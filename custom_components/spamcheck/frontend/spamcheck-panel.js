@@ -64,6 +64,15 @@ const STYLE = `
     font-size: 13px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: #7ff6ff;
   }
   .settings .hint { font-size: 12px; color: #5fdcff; opacity: .7; }
+  .settings input[type=text], .settings input[type=password] {
+    width: 50%; min-width: 260px; box-sizing: border-box; padding: 8px 10px; font: inherit;
+    background: rgba(0,20,32,.8); color: #d6faff; border: 1px solid rgba(0,229,255,.35); border-radius: 8px;
+  }
+  .rep-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .rep-out { font-size: 13px; }
+  .spam2 { color: #ff6b6b; font-weight: 600; }
+  .spam1 { color: #ffb347; }
+  .spam0 { color: #5fdcff; opacity: .75; }
   .settings input[type=range] { width: 100%; accent-color: #00e5ff; }
   .actions { display: flex; align-items: center; gap: 12px; }
   .save {
@@ -240,7 +249,7 @@ class SpamCheckPanel extends HTMLElement {
       const table = el("table");
       const thead = el("thead");
       const headRow = el("tr");
-      for (const label of ["Data", "Ora", "Numero", "Nome", "Destinazione"]) headRow.appendChild(el("th", null, label));
+      for (const label of ["Data", "Ora", "Numero", "Nome", "Destinazione", "Controllo spam"]) headRow.appendChild(el("th", null, label));
       thead.appendChild(headRow);
       table.appendChild(thead);
       const tbody = el("tbody");
@@ -251,6 +260,9 @@ class SpamCheckPanel extends HTMLElement {
         tr.appendChild(el("td", null, c.numero || ""));
         tr.appendChild(el("td", null, c.rubrica || c.nome || ""));
         tr.appendChild(el("td", null, c.destinazione || ""));
+        // solo per i numeri senza nome: tellows o IPQualityScore (rosso pericoloso, arancione sospetto)
+        const sp = c.spam;
+        tr.appendChild(el("td", sp ? `spam${Math.max(0, Math.min(2, Number(sp.livello) || 0))}` : null, sp ? sp.testo || "" : ""));
         tbody.appendChild(tr);
       }
       table.appendChild(tbody);
@@ -435,6 +447,43 @@ class SpamCheckPanel extends HTMLElement {
     this._jailNumbers = this._textField(form, "Numeri bloccati (JAIL)",
       "Separati da virgola o a capo. Esempio: 3331234567, +39 02 1234567.", 3);
 
+    // Controllo spam dei numeri che chiamano il centralino (solo quelli senza nome)
+    form.appendChild(el("h3", null, "Controllo spam"));
+    form.appendChild(el("span", "hint",
+      "Per ogni chiamata da un numero senza nome (non in rubrica) chiede a tellows o IPQualityScore se è spam o truffa " +
+      "e lo scrive nella lista delle chiamate ricevute. Ogni numero si controlla una volta ogni 30 giorni."));
+    const repLabel = el("label");
+    repLabel.appendChild(el("span", null, "Servizio"));
+    this._repProvider = document.createElement("select");
+    for (const [value, text] of [["off", "Spento"], ["tellows", "tellows"], ["ipqs", "IPQualityScore"]]) {
+      const opt = document.createElement("option");
+      opt.value = value;
+      opt.textContent = text;
+      this._repProvider.appendChild(opt);
+    }
+    repLabel.appendChild(this._repProvider);
+    form.appendChild(repLabel);
+    this._tellowsPartner = this._inputField(form, "tellows: partner", "Il nome partner dato da tellows.", "text");
+    this._tellowsKey = this._inputField(form, "tellows: chiave API", "", "password");
+    this._ipqsKey = this._inputField(form, "IPQualityScore: chiave API", "", "password");
+    this._repUsed = el("span", "hint", "");
+    form.appendChild(this._repUsed);
+    const testLabel = el("label");
+    testLabel.appendChild(el("span", null, "Prova un numero"));
+    testLabel.appendChild(el("span", "hint", "Salva prima. Usa un controllo del mese, se il numero non è già in memoria."));
+    const testRow = el("div", "rep-row");
+    this._repTestNumber = document.createElement("input");
+    this._repTestNumber.type = "text";
+    this._repTestNumber.placeholder = "Es. 0212345678";
+    testRow.appendChild(this._repTestNumber);
+    const testBtn = el("button", "save", "Prova");
+    testBtn.addEventListener("click", () => this._testReputation());
+    testRow.appendChild(testBtn);
+    testLabel.appendChild(testRow);
+    this._repOut = el("span", "rep-out", "");
+    testLabel.appendChild(this._repOut);
+    form.appendChild(testLabel);
+
     const actions = el("div", "actions");
     this._save = el("button", "save", "Salva");
     this._save.addEventListener("click", () => this._saveSettings());
@@ -445,6 +494,34 @@ class SpamCheckPanel extends HTMLElement {
 
     card.appendChild(form);
     return card;
+  }
+
+  _inputField(form, labelText, hint, type) {
+    const label = el("label");
+    label.appendChild(el("span", null, labelText));
+    if (hint) label.appendChild(el("span", "hint", hint));
+    const input = document.createElement("input");
+    input.type = type;
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    label.appendChild(input);
+    form.appendChild(label);
+    return input;
+  }
+
+  async _testReputation() {
+    const number = this._repTestNumber.value.trim();
+    if (!number) return;
+    this._repOut.className = "rep-out";
+    this._repOut.textContent = "Controllo…";
+    try {
+      const res = await this._hass.callWS({ type: "spamcheck/reputation/test", number });
+      this._repOut.textContent = res.testo || "";
+      if (res.ok) this._repOut.classList.add(`spam${Math.max(0, Math.min(2, Number(res.livello) || 0))}`);
+      if (typeof res.usati === "number") this._repUsed.textContent = `Controlli fatti questo mese: ${res.usati}`;
+    } catch (err) {
+      this._repOut.textContent = `Errore: ${err && err.message ? err.message : err}`;
+    }
   }
 
   _textField(form, labelText, hint = "", rows = 2) {
@@ -478,6 +555,12 @@ class SpamCheckPanel extends HTMLElement {
     if (this._todoPicker) this._todoPicker.value = this._todoValue;
     this._jailAction.value = this._settings.jail_action || "reject";
     this._jailNumbers.value = this._settings.jail_numbers || "";
+    this._repProvider.value = this._settings.rep_provider || "off";
+    this._tellowsPartner.value = this._settings.tellows_partner || "";
+    this._tellowsKey.value = this._settings.tellows_key || "";
+    this._ipqsKey.value = this._settings.ipqs_key || "";
+    this._repUsed.textContent = `Controlli fatti questo mese: ${this._settings.rep_used || 0}` +
+      (this._settings.rep_error ? ` · ultimo errore: ${this._settings.rep_error}` : "");
     this._mediaValue = this._settings.mp3_media || {};
     if (this._mediaPicker) {
       this._mediaPicker.value = this._mediaValue;
@@ -519,6 +602,10 @@ class SpamCheckPanel extends HTMLElement {
         notes_todo: this._todoValue || "",
         jail_action: this._jailAction.value,
         jail_numbers: this._jailNumbers.value.trim(),
+        rep_provider: this._repProvider.value,
+        tellows_partner: this._tellowsPartner.value.trim(),
+        tellows_key: this._tellowsKey.value.trim(),
+        ipqs_key: this._ipqsKey.value.trim(),
       };
       await this._hass.callWS({ type: "spamcheck/settings/set", ...values });
       this._settings = { ...this._settings, ...values };

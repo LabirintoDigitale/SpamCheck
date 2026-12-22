@@ -13,6 +13,15 @@ Integrazione per Home Assistant (installabile da HACS) che riceve dalla centrali
 3. Installa **SpamCheck**, riavvia Home Assistant
 4. Impostazioni → Dispositivi e servizi → **Aggiungi integrazione** → SpamCheck
 
+## Controllo spam delle chiamate ricevute
+
+Nell'ingranaggio del pannello, sezione **Controllo spam**: scegli **tellows** (partner e chiave API) o
+**IPQualityScore** (chiave API). Per ogni chiamata che arriva sul centralino da un numero senza nome (non nella
+rubrica LD Contacts e senza nome dal centralino) SpamCheck chiede al servizio se è spam o truffa e lo scrive nella
+colonna **Controllo spam** della lista *Chiamate ricevute sul centralino*: rosso pericoloso, arancione sospetto.
+Il controllo gira in sottofondo (il dialplan non aspetta), ogni numero si controlla una volta ogni 30 giorni e il
+pannello mostra quanti controlli sono stati fatti nel mese.
+
 ## Sviluppo
 
 Ogni push su `main` crea automaticamente una nuova versione (tag `vX.Y.Z` e release GitHub) e aggiorna `manifest.json`.

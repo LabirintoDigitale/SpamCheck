@@ -58,6 +58,14 @@ OPT_NORMAL_TO_SPAM = "normal_to_spam"
 OPT_NORMAL_DELAY = "normal_delay"
 AFTER_MUSIC_HANGUP = "hangup"
 AFTER_MUSIC_VOICEMAIL = "voicemail"
+# Controllo spam dei numeri che chiamano il centralino (solo quelli senza nome): servizio e chiavi
+OPT_REP_PROVIDER = "rep_provider"
+OPT_IPQS_KEY = "ipqs_key"
+OPT_TELLOWS_PARTNER = "tellows_partner"
+OPT_TELLOWS_KEY = "tellows_key"
+REP_OFF = "off"
+REP_IPQS = "ipqs"
+REP_TELLOWS = "tellows"
 # Interni (separati da virgola) che ricevono un SIP MESSAGE con il testo della chiamata.
 # Formato per ogni voce: "411" (chan_sip) oppure "PJSIP/9901" per gli endpoint PJSIP.
 OPT_NOTIFY_EXTENSIONS = "notify_extensions"

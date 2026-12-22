@@ -12,7 +12,9 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import storage
 from homeassistant.util import dt as dt_util
 
+from . import reputation
 from .const import DEFAULT_NORMAL_DELAY, DOMAIN, OPT_NORMAL_DELAY, OPT_NORMAL_TO_SPAM
+from .contacts import find_name
 
 STORE_KEY = "spamcheck_chiamate"
 STORE_VERSION = 1
@@ -37,6 +39,27 @@ class CallLog:
         del self.calls[MAX_CALLS:]
         await self.store.async_save({"calls": self.calls})
 
+    async def async_save(self) -> None:
+        await self.store.async_save({"calls": self.calls})
+
+
+def _no_name(nome: str, numero: str) -> bool:
+    """Il nome mandato dal centralino è vuoto o è solo il numero."""
+    n = (nome or "").strip()
+    return not n or re.sub(r"\D", "", n) == re.sub(r"\D", "", numero or "")
+
+
+async def _check_spam(hass: HomeAssistant, entry: dict[str, Any], options: dict[str, Any]) -> None:
+    """In sottofondo: controllo spam del numero, scritto nella chiamata della lista."""
+    rep = reputation.get(hass)
+    if rep is None:
+        return
+    r = await rep.async_check(options, entry["numero"])
+    if r is None:
+        return
+    entry["spam"] = {"livello": r["livello"], "testo": r["testo"], "fonte": r["fonte"]}
+    await hass.data[DOMAIN]["call_log"].async_save()
+
 
 async def webhook_log_call(hass: HomeAssistant, webhook_id: str, request: web.Request) -> web.Response:
     """Riceve dal dialplan una chiamata in ingresso: numero, nome, destinazione."""
@@ -53,9 +76,12 @@ async def webhook_log_call(hass: HomeAssistant, webhook_id: str, request: web.Re
         "destinazione": destinazione,
     }
     await hass.data[DOMAIN]["call_log"].async_add(entry)
-    # Risposta per il dialplan: secondi di squillo prima di passare a SpamCheck, o vuoto se disattivato
     entries = hass.config_entries.async_entries(DOMAIN)
     options = entries[0].options if entries else {}
+    # controllo spam solo per i numeri senza nome (né dal centralino né dalla rubrica); il dialplan non aspetta
+    if _no_name(nome, numero) and not find_name(hass, numero):
+        hass.async_create_background_task(_check_spam(hass, entry, dict(options)), f"spamcheck_rep_{numero}")
+    # Risposta per il dialplan: secondi di squillo prima di passare a SpamCheck, o vuoto se disattivato
     if options.get(OPT_NORMAL_TO_SPAM):
         return web.Response(text=str(int(options.get(OPT_NORMAL_DELAY, DEFAULT_NORMAL_DELAY))))
     return web.Response(text="")
@@ -101,6 +127,13 @@ def ws_list_calls(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     log: CallLog = hass.data[DOMAIN]["call_log"]
     names = _phonebook_names(hass)
     calls = []
+    rep = reputation.get(hass)
     for call in log.calls[:MAX_RETURNED]:
-        calls.append({**call, "rubrica": names.get(_digits(call.get("numero", "")), "")})
+        row = {**call, "rubrica": names.get(_digits(call.get("numero", "")), "")}
+        # numero già controllato in un'altra chiamata: si mostra il risultato in memoria
+        if "spam" not in row and rep is not None and not row["rubrica"] and _no_name(row.get("nome", ""), row.get("numero", "")):
+            hit = rep.cached(row.get("numero", ""))
+            if hit:
+                row["spam"] = {"livello": hit.get("livello", 0), "testo": hit.get("testo", ""), "fonte": hit.get("fonte", "")}
+        calls.append(row)
     connection.send_result(msg["id"], {"calls": calls})
