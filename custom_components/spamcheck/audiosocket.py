@@ -84,6 +84,7 @@ from homeassistant.util import dt as dt_util
 from .calls_log import _digits, _phonebook_names
 from .display import display_info
 from .jail import jail_action, update_jail
+from .phrases import phrases_for
 from .notes_log import NOTES_KEY
 from .wyoming import SttStream, mp3_stream, tts_stream
 
@@ -738,7 +739,13 @@ async def _scenario(
         await _notes_scenario(hass, entry, out_queue, queue, ended, call_id, caller, opts, mark)
         return
 
-    phrase_1 = _text(opts, OPT_PHRASE_1)
+    # Frasi dell'interno che ha mandato SPAM:numero (dest), se ne ha di proprie
+    requester = hass.data.get(DOMAIN, {}).get(DEST_KEY, {}).get(call_id, "")
+    own_1, own_2 = phrases_for(opts, requester)
+    if own_1 or own_2:
+        mark(f"frasi dell'interno {requester}")
+
+    phrase_1 = own_1 or _text(opts, OPT_PHRASE_1)
     if origin == ORIGIN_TRANSFER:
         # Chiamata passata dal 333: se è impostata, usa la sua frase iniziale
         phrase_1 = _text(opts, OPT_PHRASE_TRANSFER) or phrase_1
@@ -748,7 +755,7 @@ async def _scenario(
         mark("frase 1 fine")
 
     # La seconda frase si prepara mentre si ascolta, così parte subito dopo la trascrizione
-    phrase_2 = _text(opts, OPT_PHRASE_2)
+    phrase_2 = own_2 or _text(opts, OPT_PHRASE_2)
     prepared = asyncio.create_task(_synthesize(opts, phrase_2)) if phrase_2 else None
     try:
         mark("ascolto inizio")

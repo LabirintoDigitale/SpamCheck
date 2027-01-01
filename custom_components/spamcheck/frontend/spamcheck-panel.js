@@ -80,6 +80,10 @@ const STYLE = `
     color: #7ff6ff; cursor: pointer; font: inherit; letter-spacing: .08em; text-transform: uppercase;
     box-shadow: 0 0 12px rgba(0,229,255,.3);
   }
+  .ext-list { display: grid; gap: 14px; }
+  .ext-list:empty { display: none; }
+  .ext-row { display: grid; gap: 10px; padding: 12px; border: 1px solid rgba(0,229,255,.25); border-radius: 8px; }
+  .ext-row .save, .ext-add { justify-self: start; }
   .save:hover { background: #00e5ff; color: #001018; }
   .status { font-size: 13px; color: #5fdcff; opacity: .8; }
   .error { color: #ff5d7a; }
@@ -128,6 +132,7 @@ class SpamCheckPanel extends HTMLElement {
     this._settings = null;
     this._settingsOpen = false;
     this._loading = false;
+    this._extRows = [];
   }
 
   set hass(hass) {
@@ -372,6 +377,18 @@ class SpamCheckPanel extends HTMLElement {
     this._phraseTransfer = this._textField(form, "Frase 1 per chiamate dal 333", "Vuota = usa la Frase 1.");
     this._phrase2 = this._textField(form, "Frase 2", "Detta dopo l'ascolto del chiamante.");
 
+    // Frasi proprie dell'interno che ha mandato SPAM:numero
+    form.appendChild(el("h3", null, "Frasi per interno"));
+    form.appendChild(el("span", "hint",
+      "Le chiamate girate con SPAM:numero da uno di questi interni usano le sue frasi. Una frase vuota, o un " +
+      "interno non in elenco, usa la Frase 1 e la Frase 2 qui sopra."));
+    this._extList = el("div", "ext-list");
+    form.appendChild(this._extList);
+    const extAdd = el("button", "save ext-add", "Aggiungi interno");
+    extAdd.addEventListener("click", () => this._addExtRow({}).ext.focus());
+    form.appendChild(extAdd);
+    form.appendChild(el("h3", null, "Musica"));
+
     const volumeLabel = el("label");
     volumeLabel.appendChild(el("span", null, "Volume della musica al telefono (0-100)"));
     volumeLabel.appendChild(el("span", "hint", "100 = volume originale del file. 0 = silenzio."));
@@ -540,6 +557,44 @@ class SpamCheckPanel extends HTMLElement {
     }
   }
 
+  _addExtRow(item) {
+    const box = el("div", "ext-row");
+    const row = {
+      ext: this._inputField(box, "Interno", "Quello dell'account SIP di NaviSIP, per esempio 411.", "text"),
+      phrase1: this._textField(box, "Frase 1", "Vuota = usa la Frase 1 generale."),
+      phrase2: this._textField(box, "Frase 2", "Vuota = usa la Frase 2 generale."),
+    };
+    row.ext.value = item.ext || "";
+    row.phrase1.value = item.phrase_1 || "";
+    row.phrase2.value = item.phrase_2 || "";
+    const remove = el("button", "save", "Togli");
+    remove.addEventListener("click", () => {
+      this._extRows = this._extRows.filter((r) => r !== row);
+      box.remove();
+    });
+    box.appendChild(remove);
+    this._extRows.push(row);
+    this._extList.appendChild(box);
+    return row;
+  }
+
+  _extValues() {
+    const list = this._extRows.map((r) => ({
+      ext: r.ext.value.trim(),
+      phrase_1: r.phrase1.value.trim(),
+      phrase_2: r.phrase2.value.trim(),
+    })).filter((v) => v.ext || v.phrase_1 || v.phrase_2);
+    const seen = new Set();
+    for (const v of list) {
+      if (!v.ext) throw new Error("in una delle frasi per interno manca l'interno");
+      if (!v.phrase_1 && !v.phrase_2) throw new Error(`l'interno ${v.ext} non ha nessuna frase`);
+      const key = v.ext.toLowerCase();
+      if (seen.has(key)) throw new Error(`l'interno ${v.ext} è in elenco due volte`);
+      seen.add(key);
+    }
+    return list;
+  }
+
   _textField(form, labelText, hint = "", rows = 2) {
     const label = el("label");
     label.appendChild(el("span", null, labelText));
@@ -562,6 +617,9 @@ class SpamCheckPanel extends HTMLElement {
     this._phrase1.value = this._settings.phrase_1 || "";
     this._phraseTransfer.value = this._settings.phrase_transfer || "";
     this._phrase2.value = this._settings.phrase_2 || "";
+    this._extRows = [];
+    this._extList.replaceChildren();
+    for (const item of this._settings.phrases_ext || []) this._addExtRow(item);
     this._musicVolume.value = String(this._settings.music_volume ?? 100);
     this._notesNumbers.value = this._settings.notes_numbers || "";
     this._notesPhrase1.value = this._settings.notes_phrase_1 || "";
@@ -612,6 +670,7 @@ class SpamCheckPanel extends HTMLElement {
         phrase_1: this._phrase1.value.trim(),
         phrase_transfer: this._phraseTransfer.value.trim(),
         phrase_2: this._phrase2.value.trim(),
+        phrases_ext: this._extValues(),
         mp3_media: this._mediaValue || {},
         music_volume: Math.min(100, Math.max(0, Math.round(Number(this._musicVolume.value)))),
         notes_numbers: this._notesNumbers.value.trim(),

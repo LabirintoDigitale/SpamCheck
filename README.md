@@ -29,3 +29,9 @@ Ogni push su `main` crea automaticamente una nuova versione (tag `vX.Y.Z` e rele
 ## Licenza
 
 Distribuito con licenza MIT. Vedi il file [LICENSE](LICENSE).
+
+## Frasi per interno
+
+Nel pannello SpamCheck → impostazioni → **Frasi per interno** si può dare a ogni interno la sua Frase 1 e la sua Frase 2.
+Valgono per le chiamate girate con `SPAM:numero` da quell'interno; una frase vuota, o un interno non in elenco, usa quelle
+generali. Il dialplan deve passare al webhook della chiamata il campo `dest` con l'interno che ha mandato il messaggio.

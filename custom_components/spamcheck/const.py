@@ -25,6 +25,8 @@ OPT_WHISPER_LANGUAGE = "whisper_language"
 OPT_PHRASE_1 = "phrase_1"
 OPT_PHRASE_2 = "phrase_2"
 OPT_PHRASE_TRANSFER = "phrase_transfer"  # frase iniziale per chiamate passate dal 333
+# Frasi proprie di chi manda SPAM:numero: elenco di {"ext": interno, "phrase_1": ..., "phrase_2": ...}
+OPT_PHRASES_EXT = "phrases_ext"
 ORIGIN_TRANSFER = "transfer"  # valore di "origin" inviato dal dialplan per le chiamate dal 333
 OPT_SILENCE_SECONDS = "silence_seconds"
 OPT_MP3_PATH = "mp3_path"

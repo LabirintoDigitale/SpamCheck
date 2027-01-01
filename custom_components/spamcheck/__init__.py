@@ -68,6 +68,7 @@ from .const import (
     OPT_PHRASE_1,
     OPT_PHRASE_2,
     OPT_PHRASE_TRANSFER,
+    OPT_PHRASES_EXT,
     OPT_IPQS_KEY,
     OPT_REP_PROVIDER,
     OPT_TELLOWS_KEY,
@@ -86,6 +87,7 @@ from .calls_log import CallLog, webhook_log_call, ws_list_calls
 from .notes_log import NOTES_KEY, NotesLog, ws_list_notes
 from .scenario import register_audio_view, run_scenario
 from .history import CallHistory
+from .phrases import clean_phrases
 from . import reputation
 
 PLATFORMS = [Platform.BUTTON, Platform.SENSOR, Platform.SELECT]
@@ -124,6 +126,7 @@ def ws_get_settings(hass: HomeAssistant, connection, msg) -> None:
             "phrase_1": options.get(OPT_PHRASE_1, ""),
             "phrase_transfer": options.get(OPT_PHRASE_TRANSFER, ""),
             "phrase_2": options.get(OPT_PHRASE_2, ""),
+            "phrases_ext": clean_phrases(options.get(OPT_PHRASES_EXT)),
             "mp3_path": options.get(OPT_MP3_PATH, ""),
             "mp3_media": options.get(OPT_MP3_MEDIA) or {},
             "music_volume": options.get(OPT_MUSIC_VOLUME, DEFAULT_MUSIC_VOLUME),
@@ -162,6 +165,13 @@ def ws_get_settings(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("phrase_1"): str,
         vol.Optional("phrase_transfer"): str,
         vol.Optional("phrase_2"): str,
+        vol.Optional("phrases_ext"): [
+            {
+                vol.Required("ext"): str,
+                vol.Optional("phrase_1", default=""): str,
+                vol.Optional("phrase_2", default=""): str,
+            }
+        ],
         vol.Optional("mp3_path"): str,
         vol.Optional("mp3_media"): dict,
         vol.Optional("music_volume"): vol.All(
@@ -195,9 +205,11 @@ def ws_set_settings(hass: HomeAssistant, connection, msg) -> None:
         return
     changes = {
         key: msg[key]
-        for key in (OPT_HANGUP_DELAY, OPT_AFTER_MUSIC, OPT_NORMAL_TO_SPAM, OPT_NORMAL_DELAY, OPT_PHRASE_1, OPT_PHRASE_TRANSFER, OPT_PHRASE_2, OPT_MP3_PATH, OPT_MP3_MEDIA, OPT_MUSIC_VOLUME, OPT_NOTES_NUMBERS, OPT_NOTES_PHRASE_1, OPT_NOTES_PHRASE_2, OPT_NOTES_SILENCE, OPT_NOTES_TODO, OPT_JAIL_NUMBERS, OPT_JAIL_ACTION, OPT_REP_PROVIDER, OPT_IPQS_KEY, OPT_TELLOWS_PARTNER, OPT_TELLOWS_KEY, OPT_DISPLAY_NAME, OPT_ALERT_SPAM, OPT_ALERT_SUSPECT)
+        for key in (OPT_HANGUP_DELAY, OPT_AFTER_MUSIC, OPT_NORMAL_TO_SPAM, OPT_NORMAL_DELAY, OPT_PHRASE_1, OPT_PHRASE_TRANSFER, OPT_PHRASE_2, OPT_PHRASES_EXT, OPT_MP3_PATH, OPT_MP3_MEDIA, OPT_MUSIC_VOLUME, OPT_NOTES_NUMBERS, OPT_NOTES_PHRASE_1, OPT_NOTES_PHRASE_2, OPT_NOTES_SILENCE, OPT_NOTES_TODO, OPT_JAIL_NUMBERS, OPT_JAIL_ACTION, OPT_REP_PROVIDER, OPT_IPQS_KEY, OPT_TELLOWS_PARTNER, OPT_TELLOWS_KEY, OPT_DISPLAY_NAME, OPT_ALERT_SPAM, OPT_ALERT_SUSPECT)
         if key in msg
     }
+    if OPT_PHRASES_EXT in changes:
+        changes[OPT_PHRASES_EXT] = clean_phrases(changes[OPT_PHRASES_EXT])
     for key in (OPT_IPQS_KEY, OPT_TELLOWS_PARTNER, OPT_TELLOWS_KEY, OPT_ALERT_SPAM, OPT_ALERT_SUSPECT):
         if key in changes:
             changes[key] = changes[key].strip()
