@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from .const import OPT_PHRASES_EXT
@@ -10,10 +11,11 @@ MAX_EXTENSIONS = 50
 
 
 def extension_key(raw: Any) -> str:
-    """Interno come si confronta: "SIP/411", "sip:411@host" e "411" sono lo stesso."""
+    """Interno come si confronta: "SIP/411", '"Casa" <sip:411@host>' e "411" sono lo stesso."""
     text = str(raw or "").strip()
-    if text.lower().startswith(("sip:", "sips:")):
-        text = text.split(":", 1)[1]
+    uri = re.search(r"sips?:([^@>;]+)", text, re.IGNORECASE)
+    if uri:
+        text = uri.group(1)
     return text.split("@", 1)[0].rsplit("/", 1)[-1].strip().lower()
 
 

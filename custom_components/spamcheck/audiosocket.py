@@ -84,7 +84,7 @@ from homeassistant.util import dt as dt_util
 from .calls_log import _digits, _phonebook_names
 from .display import display_info
 from .jail import jail_action, update_jail
-from .phrases import phrases_for
+from .phrases import extension_key, phrases_for
 from .notes_log import NOTES_KEY
 from .wyoming import SttStream, mp3_stream, tts_stream
 
@@ -104,7 +104,8 @@ PENDING_KEY = f"{DOMAIN}_pending"
 DEST_KEY = "dest_by_call"
 ORIGIN_KEY = "origin_by_call"  # come è arrivata la chiamata: da SPAM:numero o dal 333
 _CALL_START: dict[str, float] = {}
-_INTERRUPTS: dict[str, asyncio.Queue[str]] = {}  # chiamate in musica che accettano un messaggio
+# Chiamate in musica che accettano un messaggio: coda e interno che le ha girate (vuoto se non c'è)
+_INTERRUPTS: dict[str, tuple[asyncio.Queue[str], str]] = {}
 _INTERRUPTED: set[str] = set()  # chiamate interrotte da un messaggio: vanno in segreteria
 _NOTES_CALLS: set[str] = set()  # chiamate Notes: alla fine riaggancio, mai segreteria
 _DEBUG_PATH: str | None = None  # file di debug in /config, scritto a ogni passo
@@ -212,8 +213,25 @@ async def webhook_call(hass: HomeAssistant, webhook_id: str, request: web.Reques
     return web.Response(text=mode if mode == AFTER_MUSIC_VOICEMAIL else "hangup")
 
 
+def _call_for_message(sender: str) -> str | None:
+    """Chiamata in cui leggere il messaggio: la più recente girata da quell'interno.
+
+    Altrimenti la più recente che non è di nessun interno (333 o chiamate normali): le
+    chiamate girate da un altro telefono non si toccano.
+    """
+    key = extension_key(sender)
+    for wanted in (key, "") if key else ("",):
+        for call_id in reversed(_INTERRUPTS):
+            if _INTERRUPTS[call_id][1] == wanted:
+                return call_id
+    return None
+
+
 async def webhook_message(hass: HomeAssistant, webhook_id: str, request: web.Request) -> web.Response:
-    """Riceve dal dialplan un SIP MESSAGE letto da Asterisk: notifica e inoltro agli interni."""
+    """Riceve dal dialplan un SIP MESSAGE letto da Asterisk: lo notifica e lo legge nella chiamata in corso.
+
+    Non va agli altri interni: è la risposta di un telefono alla sua chiamata.
+    """
     sender = str(request.query.get("from", "")).strip()[:80]
     text = str(request.query.get("text", "")).strip()[:1000]
     if not text:
@@ -224,12 +242,9 @@ async def webhook_message(hass: HomeAssistant, webhook_id: str, request: web.Req
         title="SpamCheck: messaggio dall'app",
         notification_id=f"spamcheck_msg_{uuid_lib.uuid4().hex}",
     )
-    entries = hass.config_entries.async_entries(DOMAIN)
-    if entries:
-        await _notify_extensions(hass, entries[0], "messaggio", sender, text, kind="messaggio")
-    if _INTERRUPTS:
-        call_id = list(_INTERRUPTS)[-1]  # la chiamata in musica più recente
-        _INTERRUPTS[call_id].put_nowait(text)
+    call_id = _call_for_message(sender)
+    if call_id:
+        _INTERRUPTS[call_id][0].put_nowait(text)
     return web.Response(text="ok")
 
 
@@ -781,7 +796,7 @@ async def _scenario(
     started = time.monotonic()
     deadline = started + hangup_delay
     interrupts: asyncio.Queue[str] = asyncio.Queue()
-    _INTERRUPTS[call_id] = interrupts
+    _INTERRUPTS[call_id] = (interrupts, extension_key(requester))
     music: asyncio.Task | None = None
     if path and not ended.is_set():
         mark("file audio inizio")
